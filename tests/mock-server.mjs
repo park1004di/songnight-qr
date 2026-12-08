@@ -1,0 +1,47 @@
+// Apps Script v7 동작을 흉내 내는 로컬 모의 서버 (GET 전용, 정적 파일도 제공)
+import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path';
+const ROOT = process.argv[2]; const PORT = +process.argv[3]||8787; const LAG = +(process.argv[4]||0);
+let S, votes, quiz, questions, pws;
+function seed(){
+  S={mode:'idle_closed',question:'',pin:'1226',teams:'김철수(솔로몬 상점가)|박미영(양곤 한인교회 찬양팀)|이동현(플렉스패스 듀오)|최수진(한글학교 엄마합창단)|정대호(해병전우회 김영웅)',songs:'내 사랑 내 고향|하늘을 달리다|아로요|그리움의 약속|아 버지',highlightTeam:''};
+  votes=[]; quiz=[];
+  questions=[['q1',1,'mc','미얀마의 옛 수도가 아닌 것은?','양곤|만달레이|바간|네피도',3,'정답은 "양곤"'],['q2',2,'mc','한국의 설날에 먹는 대표 음식은?','떡국|김치찌개|삼계탕|팥죽',0,'떡국'],['q3',3,'dt','미얀마어로 "감사합니다"는?','','체주팅바데','체주팅바데'],['q4',4,'mc','"밍갈라바"의 뜻은?','안녕하세요|감사합니다|죄송합니다|잘자요',0,'안녕하세요'],['q5',5,'dt','대상 상품은?','','항공권','대한항공 왕복 항공권'],['q6',6,'dt','한국과 미얀마의 시차는?','','2시간 30분','2시간 30분'],['q7',7,'mc','송년회 호텔 이름은?','세던나|롯데호텔|챠트리움|인야호텔',1,'롯데호텔']];
+}
+seed(); pws={}; for(let n=1;n<=40;n++) pws[n]=String(1000+n*7);
+const Q=r=>({id:r[0],idx:r[1],type:r[2],text:r[3],options:String(r[4]).split('|'),answer:r[5],answerText:String(r[6]||r[5])});
+const auth=b=>String(b.pin)===S.pin;
+function getState(){ const teams=S.teams.split('|'),songs=S.songs.split('|'); const p=S.mode.split('_'); const q=S.question?JSON.parse(S.question):null;
+  return {ok:true,mode:p[0],closed:p[1]!=='open',question:q,teams:teams.map((t,i)=>({name:t,song:songs[i]||''})),votes:teams.map((_,i)=>votes.filter(v=>String(v.team)===String(i)).length),voteCount:votes.length,answerOrder:q?quiz.filter(x=>x.qid===q.id).sort((a,b)=>a.ts-b.ts).map(x=>+x.table):[],highlightTeam:S.highlightTeam}; }
+function act(a,b){
+  switch(a){
+    case 'getState': return getState();
+    case 'version': return {ok:true,version:'mock'};
+    case 'adminLogin': return {ok:auth(b)};
+    case 'tableLogin': return {ok:pws[String(b.table)]===String(b.pw)};
+    case 'vote': if(S.mode!=='vote_open')return{ok:false,error:'closed'}; if(votes.some(v=>String(v.table)===String(b.table)))return{ok:false,error:'already voted'}; votes.push({table:b.table,team:b.team,ts:Date.now()}); return{ok:true};
+    case 'quizAnswer': { if(S.mode!=='quiz_open')return{ok:false,error:'closed'}; const q=S.question?JSON.parse(S.question):null; if(!q||String(b.qid)!==String(q.id))return{ok:false,error:'stale question'}; if(quiz.some(x=>String(x.table)===String(b.table)&&x.qid===b.qid))return{ok:false,error:'already'}; quiz.push({table:b.table,qid:b.qid,answer:b.answer,ts:Date.now()}); return{ok:true}; }
+    case 'setMode': if(!auth(b))return{ok:false,error:'auth'}; { const ov=String(b.open).toLowerCase(); S.mode=b.mode+(ov==='true'||ov==='1'?'_open':'_closed'); return{ok:true,mode:S.mode}; }
+    case 'askQuestion': { if(!auth(b))return{ok:false,error:'auth'}; const r=questions.find(x=>x[0]===String(b.qid)); if(!r)return{ok:false,error:'no question'}; S.question=JSON.stringify(Q(r)); S.mode='quiz_open'; return{ok:true,question:Q(r)}; }
+    case 'listQuestions': if(!auth(b))return{ok:false,error:'auth'}; return{ok:true,questions:questions.map(Q)};
+    case 'listTablePws': if(!auth(b))return{ok:false,error:'auth'}; return{ok:true,pws:Object.entries(pws).map(([n,p])=>[+n,p])};
+    case 'highlight': if(!auth(b))return{ok:false,error:'auth'}; S.highlightTeam=String(b.team||''); return{ok:true,team:S.highlightTeam};
+    case 'setTeams': if(!auth(b))return{ok:false,error:'auth'}; S.teams=b.teams; S.songs=b.songs||''; return{ok:true};
+    case 'seedDemo': if(!auth(b))return{ok:false,error:'auth'}; seed(); return{ok:true,quizCount:7};
+    default: return {ok:true,mode:'ready'};
+  }
+}
+const log=[];
+http.createServer((req,res)=>{
+  const u=new URL(req.url,'http://x');
+  if(u.pathname==='/api'){
+    if(req.method!=='GET'){ res.writeHead(200,{'Content-Type':'application/json','Access-Control-Allow-Origin':'*'}); return res.end('{"ok":true,"mode":"ready"}'); }
+    const p=Object.fromEntries(u.searchParams); let b={}; if(p.d){try{b=JSON.parse(p.d)}catch(e){}}
+    Object.assign(b,{table:p.table,team:p.team,qid:p.qid,answer:p.answer,pin:p.pin,mode:p.mode,open:p.open,q:p.q});
+    const out=JSON.stringify(act(p.action,b)); log.push(p.action);
+    return setTimeout(()=>{ res.writeHead(200,{'Content-Type':'application/json','Access-Control-Allow-Origin':'*'}); res.end(out); }, LAG);
+  }
+  if(u.pathname==='/__log'){ res.end(JSON.stringify(log)); return; }
+  let f=path.join(ROOT, u.pathname==='/'?'index.html':u.pathname);
+  if(u.pathname==='/config.js'){ res.writeHead(200,{'Content-Type':'text/javascript'}); return res.end(`window.CONFIG={API_URL:"http://127.0.0.1:${PORT}/api"};`); }
+  fs.readFile(f,(e,d)=>{ if(e){res.writeHead(404);return res.end();} const ext=path.extname(f); res.writeHead(200,{'Content-Type':{'.js':'text/javascript','.css':'text/css','.html':'text/html; charset=utf-8'}[ext]||'application/octet-stream'}); res.end(d); });
+}).listen(PORT,()=>console.log('mock on',PORT));

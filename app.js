@@ -1,6 +1,6 @@
 /* ============================================================
    2026 미얀마 한인회 송년회 — QR 참여 시스템 (정적 SPA)
-   참석자(?table=N) / 관리자(?admin=1) / 스크린(?screen=...)
+   참석자 C화면(?table=N) / 관리자 A화면(?admin=1) / 스크린 B화면(?screen=auto|vote|quiz|result|transit)
    백엔드: Google Apps Script (config.js의 API_URL)
    ============================================================ */
 const qs = new URLSearchParams(location.search);
@@ -39,288 +39,705 @@ async function call(action, data){
   }
 }
 
-/* ---------- 참석자 ---------- */
-function tableGate(tableNo){
+/* ---------- 공통 도우미 ---------- */
+const MODE_LABEL = {
+  'idle': '⏸ 대기 화면', 'vote:open': '🎤 노래자랑 투표 진행 중', 'vote:closed': '🗳 투표 마감 · 집계 중',
+  'quiz:open': '❓ 퀴즈 진행 중', 'quiz:closed': '✔ 퀴즈 정답 공개', 'transit': '🎬 준비영상 상영 중',
+  'result': '🏆 최종 결과 화면'
+};
+function modeKey(st){
+  const m = st && st.mode || 'idle';
+  if(m==='vote' || m==='quiz') return m + (st.closed ? ':closed' : ':open');
+  if(m==='transit' || m==='result') return m;
+  return 'idle';
+}
+function modeLabel(st){
+  const k = modeKey(st);
+  let s = MODE_LABEL[k] || MODE_LABEL.idle;
+  if(k.startsWith('quiz') && st.question) s += ` (${st.question.idx}번)`;
+  return s;
+}
+const ERR_TEXT = {auth:'PIN이 맞지 않습니다', network:'서버에 연결하지 못했습니다', timeout:'서버 응답이 늦습니다',
+  'no question':'그 문제를 찾지 못했습니다', 'no questions':'등록된 문제가 없습니다'};
+function errText(r){ return ERR_TEXT[r && r.error] || (r && r.error) || '알 수 없는 오류'; }
+function h(tag, attrs, html){
+  const el = document.createElement(tag);
+  for(const [k,v] of Object.entries(attrs||{})){
+    if(k==='class') el.className = v; else if(k==='text') el.textContent = v; else el.setAttribute(k, v);
+  }
+  if(html!=null) el.innerHTML = html;
+  return el;
+}
+function hhmmss(d){ return d.toTimeString().slice(0,8); }
+
+/* ---------- 참석자 (C화면: 테이블당 폰/태블릿 1대) ----------
+   - 비밀번호는 localStorage에 둔다: 태블릿을 새로고침하거나 탭을 다시 열어도 그대로 이어진다.
+   - 6초 폴링은 유지하되, 화면 종류(viewKey)가 바뀔 때만 다시 그린다.
+     같은 화면이면 아무것도 건드리지 않으므로 고르던 보기·입력 중인 답이 지워지지 않는다. */
+const PW_KEY = t => 'sn_tpw_' + t;
+const DONE_KEY = (t, what) => 'sn_done_' + t + '_' + what;
+function tablePw(t){ return localStorage.getItem(PW_KEY(t)) || sessionStorage.getItem(PW_KEY(t)) || ''; }
+
+function guestShell(tableNo){
   card(`
     <h1 class="title">2026 송년의 밤</h1>
     <p class="sub">미얀마 한인회 노래자랑 · 퀴즈 참여</p>
     <div class="tbl-badge">${tableNo}번 테이블</div>
-    <p style="font-size:15px;margin:6px 0">테이블 비밀번호 4자리를 입력해 주세요<br><span style="font-size:13px;color:var(--cream)">(테이블 QR 스탠드 옆에 적혀 있습니다)</span></p>
-    <input class="pin" id="tpw" maxlength="4" inputmode="numeric" placeholder="****">
-    <button class="btn" id="tgo">참여하기</button>
-    <div class="err" id="terr"></div>
-    <p class="note">한 테이블당 한 분만 참여할 수 있습니다</p>
+    <div id="body" data-testid="guest-body">불러오는 중…</div>
+    <p class="note">한 테이블당 한 번만 참여할 수 있습니다</p>
+  `);
+}
+function tableGate(tableNo, msg){
+  card(`
+    <h1 class="title">2026 송년의 밤</h1>
+    <p class="sub">미얀마 한인회 노래자랑 · 퀴즈 참여</p>
+    <div class="tbl-badge">${tableNo}번 테이블</div>
+    <p class="lead">테이블 비밀번호 4자리를 입력해 주세요<br><span class="hint">(테이블 QR 스탠드 옆에 적혀 있습니다)</span></p>
+    <input class="pin" id="tpw" maxlength="4" inputmode="numeric" autocomplete="off" placeholder="****" data-testid="table-pw">
+    <button class="btn" id="tgo" data-testid="table-login">참여하기</button>
+    <div class="err" id="terr" data-testid="table-err">${esc(msg||'')}</div>
   `);
   const go = async()=>{
     const pw = document.getElementById('tpw').value.trim();
-    if(pw.length!==4){ document.getElementById('terr').textContent='4자리 비밀번호를 입력해 주세요'; return; }
-    const btn=document.getElementById('tgo'); btn.disabled=true;
-    const r = await call('tableLogin',{table:tableNo, pw});
-    btn.disabled=false;
+    const err = document.getElementById('terr');
+    if(!/^\d{4}$/.test(pw)){ err.textContent='4자리 숫자를 입력해 주세요'; return; }
+    const btn = document.getElementById('tgo'); btn.disabled = true; btn.textContent = '확인 중…';
+    const r = await call('tableLogin', {table:tableNo, pw});
+    btn.disabled = false; btn.textContent = '참여하기';
     if(!r.ok){
-      document.getElementById('terr').textContent =
-        (r.error==='network'||r.error==='timeout') ? '연결이 지연되고 있습니다. 다시 눌러 주세요' : '비밀번호가 맞지 않습니다';
+      err.textContent = (r.error==='network'||r.error==='timeout') ? '연결이 늦습니다. 다시 눌러 주세요' : '비밀번호가 맞지 않습니다';
       return;
     }
-    sessionStorage.setItem('sn_tpw_'+tableNo, pw);
-    attendee(tableNo);
+    localStorage.setItem(PW_KEY(tableNo), pw);
+    startGuest(tableNo);
   };
-  document.getElementById('tgo').onclick = go;
-  document.getElementById('tpw').onkeydown = e=>{ if(e.key==='Enter') go(); };
+  document.getElementById('tgo').addEventListener('click', go);
+  document.getElementById('tpw').addEventListener('keydown', e=>{ if(e.key==='Enter') go(); });
 }
 
 async function attendee(tableNo){
+  if(!(tableNo>=1 && tableNo<=40)){ card('<p class="lead">테이블 번호가 올바르지 않습니다.<br>QR코드를 다시 스캔해 주세요.</p>'); return; }
   const urlPw = qs.get('pw');
-  if(urlPw && /^\d{4}$/.test(urlPw)){ sessionStorage.setItem('sn_tpw_'+tableNo, urlPw); }
-  const saved = sessionStorage.getItem('sn_tpw_'+tableNo);
-  if(saved){ await attendeeBody(tableNo); return; }
+  if(urlPw && /^\d{4}$/.test(urlPw) && !tablePw(tableNo)){
+    // QR에 들어 있는 비밀번호도 서버에서 한 번 확인한다(틀린 QR이면 입력 화면으로).
+    const r = await call('tableLogin', {table:tableNo, pw:urlPw});
+    if(r.ok) localStorage.setItem(PW_KEY(tableNo), urlPw);
+    else if(r.error!=='network' && r.error!=='timeout'){ tableGate(tableNo, 'QR의 비밀번호가 맞지 않습니다. 직접 입력해 주세요'); return; }
+    else localStorage.setItem(PW_KEY(tableNo), urlPw);
+  }
+  if(tablePw(tableNo)){ startGuest(tableNo); return; }
   tableGate(tableNo);
 }
-async function attendeeBody(tableNo){
-  const state = await call('getState');
-  if(!state.ok){ card('⚠️ 시스템에 연결할 수 없습니다.<p class=err>잠시 후 다시 시도해 주세요</p>'); return; }
-  card(`
-    <h1 class="title">2026 송년의 밤</h1>
-    <p class="sub">미얀마 한인회 노래자랑 · 퀴즈 참여</p>
-    <div class="tbl-badge">${tableNo}번 테이블</div>
-    <div id="body">불러오는 중…</div>
-    <p class="note">한 테이블당 한 분만 참여할 수 있습니다</p>
-  `);
-  const body = document.getElementById('body');
-  await renderGuestBody(body, tableNo);
-}
 
-function guestFail(r){
-  const m = {closed:'⏰ 이미 마감되었습니다', 'already voted':'이미 투표하셨습니다', already:'이미 제출하셨습니다',
-             'stale question':'문제가 바뀌었습니다. 잠시 후 새 문제가 표시됩니다'}[r.error];
-  return m || '⚠️ 전송 실패 — 잠시 후 다시 시도하거나 운영진에게 문의해 주세요';
+let guestTimer = null, guestView = '', guestBusy = false;
+function startGuest(tableNo){
+  guestShell(tableNo); guestView = '';
+  const tick = async()=>{
+    if(guestBusy) return;
+    guestBusy = true;
+    try{ await guestTick(tableNo); } finally { guestBusy = false; }
+  };
+  tick();
+  clearInterval(guestTimer); guestTimer = setInterval(tick, 6000);
 }
-async function renderGuestBody(body, tableNo){
+async function guestTick(tableNo){
+  const body = document.getElementById('body'); if(!body) return;
   const st = await call('getState');
-  if(st.mode==='vote'){
-    if(st.closed){ body.innerHTML='⏰ 투표가 마감되었습니다'; return; }
-    const teams = st.teams||[];
-    let sel=null;
-    body.innerHTML = `<p class="sub" style="margin-bottom:6px">오늘의 가왕은 누구? <b style="color:var(--gold2)">1팀을 선택하세요</b></p>` +
-      teams.map((t,i)=>`<div class="team" data-i="${i}"><div class="no">${i+1}</div><div><b>${esc(t.name)}</b><span>${esc(t.song||'')}</span></div></div>`).join('') +
-      `<button class="btn" id="send">투표하기</button><div class="err" id="err"></div>`;
-    body.querySelectorAll('.team').forEach(el=>el.onclick=()=>{
-      body.querySelectorAll('.team').forEach(x=>x.classList.remove('sel'));
-      el.classList.add('sel'); sel=+el.dataset.i;
-    });
-    document.getElementById('send').onclick=async()=>{
-      if(sel==null){ document.getElementById('err').textContent='팀을 선택해 주세요'; return; }
-      document.getElementById('send').disabled=true;
-      const r = await call('vote',{table:tableNo,team:sel,pw:sessionStorage.getItem('sn_tpw_'+tableNo)||''});
-      body.innerHTML = r.ok
-        ? `<div class="done">🗳 투표 완료!<br>${esc(teams[sel].name)} 에 투표하셨습니다</div>`
-        : guestFail(r);
-    };
-  } else if(st.mode==='quiz'){
-    const q = st.question;
-    if(!q){ body.innerHTML='⏳ 잠시 후 문제가 출제됩니다'; return; }
-    if(q.closed){ body.innerHTML='⏰ 답 입력이 마감되었습니다'; return; }
-    let sel=null, text='';
-    body.innerHTML = `<p class="sub">퀴즈 문제 ${q.idx}</p><div class="q-title">${esc(q.text)}</div>` +
-      (q.type==='mc'
-        ? q.options.map((o,i)=>`<button class="opt" data-i="${i}">${esc(o)}</button>`).join('')
-        : `<input class="pin" id="ta" placeholder="답 입력" style="letter-spacing:2px;font-size:18px">`) +
-      `<button class="btn" id="send">제출하기</button><div class="err" id="err"></div>`;
-    body.querySelectorAll('.opt').forEach(el=>el.onclick=()=>{
-      body.querySelectorAll('.opt').forEach(x=>x.classList.remove('sel'));
-      el.classList.add('sel'); sel=+el.dataset.i;
-    });
-    document.getElementById('send').onclick=async()=>{
-      if(q.type==='mc' && sel==null){ document.getElementById('err').textContent='보기를 선택해 주세요'; return; }
-      if(q.type!=='mc') text = (document.getElementById('ta').value||'').trim();
-      document.getElementById('send').disabled=true;
-      const r = await call('quizAnswer',{table:tableNo,qid:q.id,answer:q.type==='mc'?sel:text,pw:sessionStorage.getItem('sn_tpw_'+tableNo)||''});
-      body.innerHTML = r.ok
-        ? `<div class="done">✅ 제출 완료!<br>정답 공개를 기다려 주세요</div>`
-        : guestFail(r);
-    };
-  } else {
-    body.innerHTML = '⏳ 운영진이 준비 중입니다.<br>조금만 기다려 주세요';
+  if(!st.ok){
+    if(!guestView) body.innerHTML = '<p class="lead">⚠️ 연결을 기다리는 중입니다…<br><span class="hint">자동으로 다시 연결합니다</span></p>';
+    return;
   }
+  const k = modeKey(st);
+  const qid = st.question ? st.question.id : '';
+  // 이 폰에 남은 "완료" 표시는 서버 기록과 맞을 때만 믿는다(행사 전 초기화 뒤 남은 표시 제거).
+  // 방금 보낸 것(60초 이내)은 서버 반영 전이라도 완료로 본다.
+  const fresh = k2 => { const t = +(localStorage.getItem(k2+'_at')||0); return Date.now()-t < 60000; };
+  const vKey = DONE_KEY(tableNo,'vote'), qKey = DONE_KEY(tableNo,'q_'+qid);
+  if(localStorage.getItem(vKey) && !(+st.voteCount>0) && !fresh(vKey)){ localStorage.removeItem(vKey); }
+  if(qid && localStorage.getItem(qKey) && !(st.answerOrder||[]).map(Number).includes(+tableNo) && !fresh(qKey)){ localStorage.removeItem(qKey); }
+  const voted = !!localStorage.getItem(vKey);
+  const answered = qid && !!localStorage.getItem(qKey);
+  const view = [k, qid, voted?'v':'', answered?'a':''].join('|');
+  if(view === guestView) return;   // 같은 화면이면 손대지 않는다
+  guestView = view;
+  body.dataset.view = k;
+  if(k==='vote:open' && !voted) return guestVote(body, tableNo, st);
+  if(k==='vote:open' && voted) return guestDone(body, '🗳 투표 완료!', localStorage.getItem(DONE_KEY(tableNo,'vote')) + ' 에 투표하셨습니다');
+  if(k==='vote:closed') return guestDone(body, '⏰ 투표가 마감되었습니다', '결과 발표를 기다려 주세요');
+  if(k==='quiz:open' && st.question && !answered) return guestQuiz(body, tableNo, st.question);
+  if(k==='quiz:open' && answered) return guestDone(body, '✅ 제출 완료!', '정답 공개를 기다려 주세요');
+  if(k==='quiz:closed') return guestDone(body, '⏰ 답 입력이 마감되었습니다', '스크린에서 정답을 확인해 주세요');
+  if(k==='result') return guestDone(body, '🏆 결과 발표 중', '스크린을 봐 주세요');
+  body.innerHTML = '<p class="lead">⏳ 운영진이 준비 중입니다.<br>조금만 기다려 주세요</p>';
+}
+function guestDone(body, title, sub){
+  body.innerHTML = `<div class="done" data-testid="guest-done">${esc(title)}<br><span>${esc(sub)}</span></div>`;
+}
+function guestFail(r){
+  return ({closed:'⏰ 이미 마감되었습니다', 'already voted':'이 테이블은 이미 투표했습니다', already:'이 테이블은 이미 제출했습니다',
+    'stale question':'문제가 바뀌었습니다. 잠시 후 새 문제가 나옵니다', auth:'테이블 비밀번호가 맞지 않습니다',
+    network:'전송하지 못했습니다. 신호를 확인하고 다시 눌러 주세요', timeout:'응답이 늦습니다. 다시 눌러 주세요'})[r.error]
+    || '전송하지 못했습니다. 다시 눌러 주세요';
+}
+function guestVote(body, tableNo, st){
+  const teams = st.teams || [];
+  let sel = null;
+  body.innerHTML = `<p class="sub">오늘의 가왕은 누구? <b class="gold">1팀을 골라 주세요</b></p>` +
+    teams.map((t,i)=>`<button type="button" class="team" data-i="${i}" data-testid="guest-team-${i+1}"><span class="no">${i+1}</span><span class="tx"><b>${esc(t.name)}</b><small>${esc(t.song||'')}</small></span></button>`).join('') +
+    `<button class="btn" id="send" data-testid="guest-vote-send">투표하기</button><div class="err" id="err" data-testid="guest-err"></div>`;
+  body.querySelectorAll('.team').forEach(el=>el.addEventListener('click', ()=>{
+    body.querySelectorAll('.team').forEach(x=>x.classList.remove('sel'));
+    el.classList.add('sel'); sel = +el.dataset.i;
+    document.getElementById('err').textContent = '';
+  }));
+  document.getElementById('send').addEventListener('click', async()=>{
+    const err = document.getElementById('err'), btn = document.getElementById('send');
+    if(sel==null){ err.textContent = '팀을 먼저 골라 주세요'; return; }
+    btn.disabled = true; btn.textContent = '보내는 중…';
+    const r = await call('vote', {table:tableNo, team:sel, pw:tablePw(tableNo)});
+    if(r.ok || r.error==='already voted'){
+      localStorage.setItem(DONE_KEY(tableNo,'vote'), r.ok ? teams[sel].name : '이미 다른 팀');
+      localStorage.setItem(DONE_KEY(tableNo,'vote')+'_at', Date.now());
+      guestView = '';  // 다음 폴링이 완료 화면을 그린다
+      return r.ok ? guestDone(body, '🗳 투표 완료!', teams[sel].name + ' 에 투표하셨습니다')
+                  : guestDone(body, '🗳 이미 투표한 테이블입니다', '한 테이블당 한 표입니다');
+    }
+    if(r.error==='closed'){ guestView=''; return guestDone(body, '⏰ 투표가 마감되었습니다', '결과 발표를 기다려 주세요'); }
+    if(r.error==='auth'){ localStorage.removeItem(PW_KEY(tableNo)); return tableGate(tableNo, '비밀번호를 다시 입력해 주세요'); }
+    btn.disabled = false; btn.textContent = '다시 보내기'; err.textContent = guestFail(r);
+  });
+}
+function guestQuiz(body, tableNo, q){
+  let sel = null;
+  body.innerHTML = `<p class="sub">퀴즈 ${esc(q.idx)}번</p><div class="q-title" data-testid="guest-q-text">${esc(q.text)}</div>` +
+    (q.type==='mc'
+      ? (q.options||[]).map((o,i)=>`<button type="button" class="opt" data-i="${i}" data-testid="guest-opt-${i+1}"><b>${i+1}</b> ${esc(o)}</button>`).join('')
+      : `<input class="pin text" id="ta" placeholder="답을 입력해 주세요" autocomplete="off" data-testid="guest-q-input">`) +
+    `<button class="btn" id="send" data-testid="guest-q-send">제출하기</button><div class="err" id="err" data-testid="guest-err"></div>`;
+  body.querySelectorAll('.opt').forEach(el=>el.addEventListener('click', ()=>{
+    body.querySelectorAll('.opt').forEach(x=>x.classList.remove('sel'));
+    el.classList.add('sel'); sel = +el.dataset.i;
+    document.getElementById('err').textContent = '';
+  }));
+  document.getElementById('send').addEventListener('click', async()=>{
+    const err = document.getElementById('err'), btn = document.getElementById('send');
+    let answer;
+    if(q.type==='mc'){ if(sel==null){ err.textContent='보기를 먼저 골라 주세요'; return; } answer = sel; }
+    else { answer = (document.getElementById('ta').value||'').trim(); if(!answer){ err.textContent='답을 입력해 주세요'; return; } }
+    btn.disabled = true; btn.textContent = '보내는 중…';
+    const r = await call('quizAnswer', {table:tableNo, qid:q.id, answer, pw:tablePw(tableNo)});
+    if(r.ok || r.error==='already'){
+      localStorage.setItem(DONE_KEY(tableNo,'q_'+q.id), '1');
+      localStorage.setItem(DONE_KEY(tableNo,'q_'+q.id)+'_at', Date.now()); guestView = '';
+      return guestDone(body, r.ok ? '✅ 제출 완료!' : '✅ 이미 제출한 테이블입니다', '정답 공개를 기다려 주세요');
+    }
+    if(r.error==='closed' || r.error==='stale question'){ guestView=''; return guestDone(body, guestFail(r), '잠시만 기다려 주세요'); }
+    if(r.error==='auth'){ localStorage.removeItem(PW_KEY(tableNo)); return tableGate(tableNo, '비밀번호를 다시 입력해 주세요'); }
+    btn.disabled = false; btn.textContent = '다시 보내기'; err.textContent = guestFail(r);
+  });
 }
 
-/* ---------- 관리자 ---------- */
+/* ---------- 관리자 (A화면) ----------
+   화면 뼈대는 로그인 직후 한 번만 만든다. 이후에는
+   - 3초마다 getState로 받아 온 값을 각 칸(상태줄·득표·강조·출제중 표시)에만 써 넣고
+   - 버튼을 누르면 그 버튼 자리에서 "처리 중 → ✅ 완료/⚠️ 실패"만 바꾼다.
+   adminMain 전체를 다시 그리는 코드는 없다(결함 C).
+   "기대 상태(expect)": 방금 누른 조작의 결과를 최대 15초 동안 화면에 우선 보여 준다.
+   서버 반영이 늦어 옛 값이 한 번 더 와도 상태줄이 되돌아가지 않게 하기 위함(결함 A 완화). */
 const ADMIN_KEY = 'sn_admin_pin';
-function adminGate(){
+const ADMIN_POLL_MS = 3000;
+const A = { pin:'', st:null, questions:[], asked:new Set(), expect:null, timer:null, busy:false, lastOk:0, tab:'song' };
+
+function adminGate(msg){
   card(`
     <h1 class="title">관리자 전용</h1>
     <p class="sub">2026 송년회 QR 운영 시스템</p>
-    <input class="pin" id="pin" placeholder="PIN" maxlength="6" inputmode="numeric">
-    <button class="btn" id="go">관리자 화면 열기</button>
-    <div class="err" id="err"></div>
+    <input class="pin" id="pin" type="password" placeholder="PIN" maxlength="6" inputmode="numeric" autocomplete="off" data-testid="admin-pin">
+    <button class="btn" id="go" data-testid="admin-login">관리자 화면 열기</button>
+    <div class="err" id="err" data-testid="admin-login-err">${esc(msg||'')}</div>
   `);
-  let fails = +(sessionStorage.getItem('sn_fails')||0);
-  if(fails>=5){
-    sessionStorage.setItem('sn_fails',0); fails=0;  // 페이지 재방문 시 잠금 해제
-  }
-  document.getElementById('go').onclick = async()=>{
-    const btn=document.getElementById('go');
-    const pin = document.getElementById('pin').value.trim();
-    if(!pin){ document.getElementById('err').textContent='PIN을 입력해 주세요'; return; }
-    btn.disabled=true; btn.textContent='확인 중…';
-    const r = await call('adminLogin',{pin});
-    btn.disabled=false; btn.textContent='관리자 화면 열기';
-    if(r.ok){
-      sessionStorage.setItem(ADMIN_KEY, pin);
-      sessionStorage.setItem('sn_fails',0);
-      adminMain(pin);
-    }else if(r.error==='network'||r.error==='timeout'){
-      document.getElementById('err').textContent='서버 연결이 지연되고 있습니다. 다시 시도해 주세요';
-    }else{
-      fails++; sessionStorage.setItem('sn_fails',fails);
-      document.getElementById('err').textContent = fails>=5
-        ? `비밀번호 5회 실패 — 30초 후 다시 시도해 주세요`
-        : `비밀번호가 올바르지 않습니다 (${fails}/5)`;
-      if(fails>=5){
-        btn.disabled=true;
-        setTimeout(()=>{sessionStorage.setItem('sn_fails',0);location.reload()},30000);
-      }
-    }
+  const until = +(localStorage.getItem('sn_lock_until')||0);
+  const btn = document.getElementById('go'), err = document.getElementById('err');
+  const lock = ms => {
+    btn.disabled = true;
+    const t = setInterval(()=>{
+      const left = Math.ceil((+(localStorage.getItem('sn_lock_until')||0) - Date.now())/1000);
+      if(left<=0){ clearInterval(t); btn.disabled=false; err.textContent=''; sessionStorage.setItem('sn_fails',0); return; }
+      err.textContent = `비밀번호 5회 실패 — ${left}초 후 다시 시도해 주세요`;
+    }, 500);
   };
+  if(until > Date.now()) lock(until-Date.now());
+  const go = async()=>{
+    const pin = document.getElementById('pin').value.trim();
+    if(!pin){ err.textContent='PIN을 입력해 주세요'; return; }
+    btn.disabled = true; btn.textContent = '확인 중…';
+    const r = await call('adminLogin', {pin});
+    btn.disabled = false; btn.textContent = '관리자 화면 열기';
+    if(r.ok){ sessionStorage.setItem(ADMIN_KEY, pin); sessionStorage.setItem('sn_fails',0); adminMain(pin); return; }
+    if(r.error==='network' || r.error==='timeout'){ err.textContent='서버 연결이 늦습니다. 다시 눌러 주세요'; return; }
+    const fails = +(sessionStorage.getItem('sn_fails')||0) + 1;
+    sessionStorage.setItem('sn_fails', fails);
+    if(fails>=5){ localStorage.setItem('sn_lock_until', Date.now()+30000); lock(30000); }
+    else err.textContent = `비밀번호가 올바르지 않습니다 (${fails}/5)`;
+  };
+  btn.addEventListener('click', go);
+  document.getElementById('pin').addEventListener('keydown', e=>{ if(e.key==='Enter') go(); });
 }
 
-async function adminAct(action, params){
-  const r = await call(action, params);
-  if(!r.ok) alert('처리 실패: '+({auth:'PIN이 맞지 않습니다', network:'서버 연결 실패', timeout:'서버 응답 지연', 'no questions':'등록된 문제가 없습니다', 'no more questions':'남은 문제가 없습니다'}[r.error]||r.error||'알 수 없는 오류'));
+async function adminResume(){
+  const pin = sessionStorage.getItem(ADMIN_KEY);
+  if(!pin) return adminGate();
+  const r = await call('adminLogin', {pin});
+  if(r.ok) return adminMain(pin);
+  sessionStorage.removeItem(ADMIN_KEY);
+  adminGate(r.error==='network'||r.error==='timeout' ? '서버 연결이 늦습니다. PIN을 다시 입력해 주세요' : '');
+}
+
+function adminMain(pin){
+  A.pin = pin;
+  try{ A.asked = new Set(JSON.parse(sessionStorage.getItem('sn_asked')||'[]')); }catch(e){ A.asked = new Set(); }
+  $app.innerHTML = `
+  <div class="admin-wrap" data-testid="admin-root">
+    <header class="a-top">
+      <div class="a-status" data-testid="admin-status">
+        <span class="dot" id="aDot" title="서버 연결 상태"></span>
+        <span class="a-now">지금 스크린: <b id="aMode" data-testid="admin-mode">불러오는 중…</b></span>
+        <span class="a-hl">강조: <b id="aHl" data-testid="admin-highlight">없음</b></span>
+        <span class="a-sync" id="aSync"></span>
+      </div>
+      <nav class="tabs" role="tablist">
+        <button class="tab on" data-tab="song" role="tab" data-testid="tab-song">🎤 노래자랑</button>
+        <button class="tab" data-tab="quiz" role="tab" data-testid="tab-quiz">❓ 퀴즈</button>
+        <button class="tab" data-tab="transit" role="tab" data-testid="tab-transit">🎬 준비영상</button>
+      </nav>
+    </header>
+
+    <main class="a-body">
+      <section class="pane" id="pane-song" data-pane="song">
+        <p class="pane-help">팀 카드를 누르면 스크린에 그 팀이 크게 강조됩니다. 득표와는 관계없습니다.</p>
+        <div class="team-grid" id="teamGrid" data-testid="team-grid"></div>
+        <p class="a-count">투표한 테이블: <b id="aVoteCount" data-testid="vote-count">0</b> / 40</p>
+      </section>
+
+      <section class="pane" id="pane-quiz" data-pane="quiz" hidden>
+        <p class="pane-help">문제를 누르면 바로 출제됩니다. 순서는 자유입니다.</p>
+        <div class="q-list" id="qList" data-testid="quiz-list"><p class="muted">문제 목록을 불러오는 중…</p></div>
+        <div class="a-sub" id="qLive" data-testid="quiz-live" hidden>
+          <b>제출한 테이블 (먼저 낸 순서)</b>
+          <div id="qOrder" class="order" data-testid="quiz-order">아직 없음</div>
+        </div>
+      </section>
+
+      <section class="pane" id="pane-transit" data-pane="transit" hidden>
+        <p class="pane-help">다음 코너로 넘어가기 전에 누르세요. 스크린에 준비영상(없으면 "잠시 후 시작합니다" 화면)이 나가고, 참석자 폰은 대기 화면이 됩니다.</p>
+        <button class="big-act" data-act="transit" data-testid="act-transit">🎬 준비영상 스크린에 띄우기</button>
+        <div class="a-sub">
+          <b>다음에 이어서 누를 버튼</b>
+          <div class="row2">
+            <button class="btn ghost" data-act="voteOpen" data-testid="act-vote-open-2">🎤 노래자랑 투표 열기</button>
+            <button class="btn ghost" data-goto="quiz" data-testid="goto-quiz">❓ 퀴즈 탭으로</button>
+          </div>
+        </div>
+      </section>
+
+      <details class="a-tools" data-testid="admin-tools">
+        <summary>⚙ 설정 · 준비 도구 (행사 전에만 사용)</summary>
+        <div class="tool">
+          <b>팀 이름 · 노래 바꾸기</b>
+          <div id="teamEdit"></div>
+          <button class="btn ghost" data-act="saveTeams" data-testid="act-save-teams">팀 정보 저장</button>
+        </div>
+        <div class="tool">
+          <b>화면 바로가기</b>
+          <button class="btn ghost" data-act="result" data-testid="act-result">🏆 최종 결과 화면 띄우기</button>
+          <button class="btn ghost" data-act="idle" data-testid="act-idle">⏸ 대기 화면으로 (전체 마감)</button>
+          <button class="btn ghost" data-act="hlClear" data-testid="act-hl-clear">강조 해제</button>
+        </div>
+        <div class="tool">
+          <b>테이블 비밀번호 (QR 인쇄용)</b>
+          <button class="btn ghost" data-act="showPws" data-testid="act-show-pws">비밀번호 목록 보기</button>
+          <div id="pwList" class="pw-list"></div>
+        </div>
+        <div class="tool danger">
+          <b>전체 초기화</b>
+          <p class="muted">모든 투표·답을 지우고 예시 팀·퀴즈로 되돌립니다. 되돌릴 수 없습니다.</p>
+          <button class="btn ghost" data-act="seed" data-testid="act-seed">초기화하기</button>
+        </div>
+        <button class="btn ghost" data-act="logout" data-testid="act-logout">로그아웃</button>
+      </details>
+    </main>
+
+    <footer class="a-dock">
+      <div class="dock" data-dock="song">
+        <button class="btn dock-main" data-act="voteToggle" id="voteToggle" data-testid="act-vote-toggle">🗳 투표 열기</button>
+      </div>
+      <div class="dock" data-dock="quiz" hidden>
+        <button class="btn" data-act="reveal" data-testid="act-reveal">✔ 정답 공개 · 마감</button>
+        <button class="btn ghost" data-act="backToVote" data-testid="act-back-vote">↩ 노래자랑 복귀</button>
+      </div>
+      <div class="dock" data-dock="transit" hidden>
+        <button class="btn" data-act="transit" data-testid="act-transit-dock">🎬 준비영상 띄우기</button>
+      </div>
+      <div class="toast" id="aToast" role="status" aria-live="polite" data-testid="admin-toast"></div>
+    </footer>
+  </div>`;
+  document.body.classList.add('admin');
+  $app.querySelector('.admin-wrap').addEventListener('click', adminClick);
+  adminTab(sessionStorage.getItem('sn_tab') || 'song');
+  adminLoadQuestions();
+  adminPoll();
+  clearInterval(A.timer); A.timer = setInterval(adminPoll, ADMIN_POLL_MS);
+}
+
+function adminTab(name){
+  A.tab = name; sessionStorage.setItem('sn_tab', name);
+  $app.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on', t.dataset.tab===name));
+  $app.querySelectorAll('.pane').forEach(p=>{ p.hidden = p.dataset.pane!==name; });
+  $app.querySelectorAll('.dock').forEach(d=>{ d.hidden = d.dataset.dock!==name; });
+}
+
+let toastTimer = null;
+function toast(msg, bad){
+  const el = document.getElementById('aToast'); if(!el) return;
+  el.textContent = msg; el.className = 'toast show' + (bad?' bad':'');
+  clearTimeout(toastTimer); toastTimer = setTimeout(()=>{ el.className='toast'; }, 5000);
+}
+// 버튼 자리 피드백: 처리 중(⏳) → 성공 ✅ 배지 5초 / 실패 ⚠️
+function btnBusy(btn){
+  if(!btn) return ()=>{};
+  btn.disabled = true; btn.classList.add('busy');
+  return ok => {
+    btn.disabled = false; btn.classList.remove('busy');
+    btn.querySelectorAll('.badge').forEach(b=>b.remove());
+    const b = h('span', {class:'badge '+(ok?'ok':'bad'), 'data-testid':'badge'}, ok?'✅':'⚠️');
+    btn.appendChild(b); setTimeout(()=>b.remove(), 5000);
+  };
+}
+async function adminDo(btn, action, params, expect, okMsg){
+  const done = btnBusy(btn);
+  const r = await call(action, Object.assign({pin:A.pin}, params||{}));
+  done(!!r.ok);
+  if(r.ok){
+    if(expect){ A.expect = Object.assign({until: Date.now()+15000}, expect); }
+    if(okMsg) toast(okMsg);
+    adminRender();          // 기대 상태를 바로 화면에 반영
+    setTimeout(adminPoll, 300);
+  } else {
+    toast('⚠️ 처리 실패: ' + errText(r) + ' — 다시 눌러 주세요', true);
+    if(r.error==='auth'){ sessionStorage.removeItem(ADMIN_KEY); }
+  }
   return r;
 }
-async function adminMain(pin){
-  const st = await call('getState',{pin});
-  if(!st.ok){
-    card('⚠️ 연결 실패 또는 PIN 오류<br/><button class="btn" onclick="sessionStorage.removeItem(ADMIN_KEY);location.href=&quot;?admin=1&quot;">PIN 다시 입력</button>');
+
+async function adminClick(e){
+  const t = e.target.closest('[data-tab],[data-act],[data-team],[data-qid],[data-goto]');
+  if(!t || t.disabled) return;
+  if(t.dataset.tab) return adminTab(t.dataset.tab);
+  if(t.dataset.goto) return adminTab(t.dataset.goto);
+  if(t.dataset.team!=null){
+    const i = +t.dataset.team, team = ((A.st&&A.st.teams)||[])[i];
+    if(!team) return;
+    return adminDo(t, 'highlight', {team: team.name}, {highlightTeam: team.name}, `✅ 스크린에 ${i+1}번 팀을 강조했습니다`);
+  }
+  if(t.dataset.qid){
+    const q = A.questions.find(x=>String(x.id)===t.dataset.qid); if(!q) return;
+    const r = await adminDo(t, 'askQuestion', {qid:q.id}, {mode:'quiz', closed:false, qid:String(q.id), question:q},
+      `✅ ${q.idx}번 문제를 출제했습니다 — 스크린·참석자 폰에 표시됩니다`);
+    if(r.ok){ A.asked.add(String(q.id)); sessionStorage.setItem('sn_asked', JSON.stringify([...A.asked])); adminRender(); }
     return;
   }
-  const teams = st.teams||[];
-  document.querySelector('.card')?.classList.add('fullscreen');
-  card(`
-    <h1 class="title">관리자</h1>
-    <p class="sub">현재: <b id="mode">${st.mode==='vote'?(st.closed?'노래자랑 집계중':'🎤 노래자랑 투표 진행중'):st.mode==='quiz'?(st.closed?'✔ 퀴즈 정답 공개중':'❓ 퀴즈 진행중 ('+(st.question?st.question.idx+'번':'')+')'):'대기'}</b></p>
-    <button class="btn" id="openVote">🎤 노래자랑 투표 열기 (바로 진행)</button>
-    <button class="btn ghost" id="openQuiz">❓ 퀴즈 출제 (다음 문제)</button>
-    <button class="btn ghost" id="revealAnswer">✔ 정답 공개 · 답 마감</button>
-    <button class="btn ghost" id="backToVote">↩ 노래자랑 투표로 복귀</button>
-    <button class="btn ghost" id="closeAll">⏸ 전체 마감</button>
-    <div style="margin-top:14px;text-align:left">
-      <b style="color:var(--gold2)">팀 관리 — 팀 카드를 누르면 스크린에 크게 표시됩니다</b>
-      ${teams.map((t,i)=>`<div class="team" style="cursor:pointer" onclick="hl('${i}')">
-        <div class="no">${i+1}</div><div style="flex:1"><b>${esc(t.name)}</b><span>${esc(t.song||'')}</span></div>
-        <b style="color:var(--gold2)">${(st.votes||[])[i]??0}표</b></div>`).join('')}
-      <p class="note">현재 스크린 강조: ${st.highlightTeam||'없음'}</p>
-    </div>
-    <div style="margin-top:12px;text-align:left">
-      <b style="color:var(--gold2)">퀴즈 목록 — 누르면 바로 그 문제가 화면에 나갑니다</b>
-      <div id="qlist">불러오는 중…</div>
-    </div>
-    <p class="note">정답 공개·점수 입력은 스프레드시트(관리자 시트)에서: ${st.sheetNote||''}</p>
-    <button class="btn ghost" id="logout">로그아웃</button>
-  `);
-  document.getElementById('openVote').onclick = async()=>{
-    await adminAct('setMode',{pin,mode:'vote',open:true}); adminMain(pin);
-  };
-  window.hl = async function(i){
-    await call('highlight',{pin, team: (st.teams[i]||{}).name||''});
-    adminMain(pin);
-  };
-  const loadQ = () => {
-    const el=document.getElementById('qlist');
-    if(!el) return;
-    el.innerHTML='불러오는 중…';
-    const ctrl = new AbortController();
-    const timer = setTimeout(()=>ctrl.abort(), 15000);
-    fetch(API_URL+'?action=listQuestions&pin='+encodeURIComponent(pin), {signal:ctrl.signal})
-      .then(r=>r.json()).then(r=>{
-        clearTimeout(timer);
-        if(!r.ok || !r.questions){ el.innerHTML='<span style="font-size:13px;color:#ff9a9a">목록 로드 실패 — <a href="#" onclick="location.reload()" style="color:var(--gold2)">새로고침</a></span>'; return; }
-        el.innerHTML = r.questions.map(q=>`<div class="team" style="cursor:pointer" onclick="ask('${q.id}')">
-          <div class="no">${q.idx}</div><div style="flex:1"><b>${esc(q.text)}</b><span>${q.type==='mc'?'객관식':'단답형'}</span></div></div>`).join('');
-      }).catch(e=>{
-        clearTimeout(timer);
-        el.innerHTML='<span style="font-size:13px;color:#ff9a9a">연결 지연 — <a href="#" onclick="location.reload()" style="color:var(--gold2)">다시 시도</a></span>';
-      });
-  };
-  loadQ();
-  window.ask = async function(qid, btnEl){
-    const btn = btnEl;
-    if(btn){ btn.style.opacity='0.5'; btn.innerHTML='<div class="no">⏳</div><div style="flex:1"><b>출제 중…</b></div>'; }
-    const r = await call('askQuestion',{pin, qid});
+  const act = t.dataset.act;
+  const st = A.st || {};
+  if(act==='voteToggle'){
+    const open = !(st.mode==='vote' && !st.closed);
+    return adminDo(t, 'setMode', {mode:'vote', open}, {mode:'vote', closed:!open}, open ? '✅ 투표를 열었습니다' : '✅ 투표를 마감했습니다');
+  }
+  if(act==='voteOpen' || act==='backToVote')
+    return adminDo(t, 'setMode', {mode:'vote', open:true}, {mode:'vote', closed:false}, '✅ 노래자랑 투표 화면으로 돌아왔습니다');
+  if(act==='reveal'){
+    if(st.mode!=='quiz'){ toast('지금은 출제된 퀴즈가 없습니다', true); return; }
+    return adminDo(t, 'setMode', {mode:'quiz', open:false}, {mode:'quiz', closed:true}, '✅ 정답을 공개하고 답 입력을 마감했습니다');
+  }
+  if(act==='transit') return adminDo(t, 'setMode', {mode:'transit', open:true}, {mode:'transit', closed:false}, '✅ 스크린에 준비영상을 띄웠습니다');
+  if(act==='result')  return adminDo(t, 'setMode', {mode:'result', open:true}, {mode:'result', closed:false}, '✅ 최종 결과 화면을 띄웠습니다');
+  if(act==='idle')    return adminDo(t, 'setMode', {mode:'idle', open:false}, {mode:'idle', closed:true}, '✅ 대기 화면으로 바꿨습니다');
+  if(act==='hlClear') return adminDo(t, 'highlight', {team:''}, {highlightTeam:''}, '✅ 강조를 해제했습니다');
+  if(act==='saveTeams'){
+    const rows = [...document.querySelectorAll('#teamEdit .te-row')];
+    const names = rows.map(r=>r.querySelector('[name=n]').value.trim().replace(/\|/g,'/'));
+    const songs = rows.map(r=>r.querySelector('[name=s]').value.trim().replace(/\|/g,'/'));
+    if(names.some(n=>!n)){ toast('팀 이름을 모두 채워 주세요', true); return; }
+    return adminDo(t, 'setTeams', {teams:names.join('|'), songs:songs.join('|')}, null, '✅ 팀 정보를 저장했습니다');
+  }
+  if(act==='showPws'){
+    const done = btnBusy(t);
+    const r = await call('listTablePws', {pin:A.pin}); done(!!r.ok);
+    const box = document.getElementById('pwList');
+    if(!r.ok){ toast('⚠️ 목록을 불러오지 못했습니다: '+errText(r), true); return; }
+    box.innerHTML = (r.pws||[]).map(([n,p])=>`<span><b>${esc(n)}</b>${esc(p)}</span>`).join('');
+    return;
+  }
+  if(act==='seed'){
+    const ans = prompt('모든 투표와 답이 지워집니다. 계속하려면 "초기화"라고 입력하세요.');
+    if(ans!=='초기화'){ toast('초기화를 취소했습니다'); return; }
+    const r = await adminDo(t, 'seedDemo', {}, {mode:'idle', closed:true, highlightTeam:''}, '✅ 초기화했습니다');
     if(r.ok){
-      const el=document.getElementById('qlist');
-      const banner=document.createElement('div');
-      banner.className='box'; banner.style.marginBottom='10px';
-      banner.innerHTML='<b style="color:var(--gold2)">✅ 출제 완료 — 참석자 폰·스크린에 방금 문제가 표시되었습니다</b>';
-      el.parentNode.insertBefore(banner, el);
-      if(btn){ btn.style.opacity='1'; btn.innerHTML=btn.dataset.orig||btn.innerHTML; }
-      setTimeout(()=>{ const b=document.querySelector('.box'); if(b) b.remove(); }, 5000);
-    } else {
-      alert('출제 실패: '+(r.error||'알 수 없는 오류'));
-      if(btn){ btn.style.opacity='1'; }
+      A.asked.clear(); sessionStorage.removeItem('sn_asked');
+      Object.keys(localStorage).filter(k=>k.startsWith('sn_done_')).forEach(k=>localStorage.removeItem(k));
+      adminLoadQuestions();
     }
-  };
-  document.getElementById('openQuiz').onclick = async()=>{
-    await adminAct('nextQuestion',{pin}); adminMain(pin);
-  };
-  document.getElementById('revealAnswer').onclick = async()=>{
-    await adminAct('setMode',{pin,mode:'quiz',open:false}); adminMain(pin);
-  };
-  document.getElementById('backToVote').onclick = async()=>{
-    await adminAct('setMode',{pin,mode:'vote',open:true}); adminMain(pin);
-  };
-  document.getElementById('closeAll').onclick = async()=>{
-    await adminAct('setMode',{pin,mode:'idle',open:false}); adminMain(pin);
-  };
-  document.getElementById('logout').onclick = ()=>{
-    sessionStorage.removeItem(ADMIN_KEY); location.href='?admin=1';
-  };
+    return;
+  }
+  if(act==='logout'){
+    clearInterval(A.timer); sessionStorage.removeItem(ADMIN_KEY); location.href='?admin=1';
+  }
 }
 
-/* ---------- 스크린 ---------- */
-async function screen(kind){
-  const st = await call('getState');
-  const teams = st.teams||[];
-  let inner='';
-  if(kind==='vote'){
-    inner = `<h1 class="title" style="font-size:64px">🎤 노래자랑 투표</h1>
-      <p class="sub" style="font-size:28px">${st.closed?'투표 마감 — 집계 중':'각 테이블 QR을 스캔하고 투표하세요!'}</p>
-      ${teams.map((t,i)=>`<div style="display:flex;justify-content:space-between;font-size:44px;font-weight:800;margin:14px 0;${st.highlightTeam===t.name?'color:var(--gold2);border:2px solid var(--gold);border-radius:10px;padding:6px 14px':''}">
-        <span>${i+1}. ${esc(t.name)}</span><b style="color:var(--gold2)">${(st.votes||[])[i]??0}</b></div>`).join('')}`;
+async function adminLoadQuestions(){
+  const box = document.getElementById('qList'); if(!box) return;
+  const r = await call('listQuestions', {pin:A.pin});
+  if(!r.ok || !Array.isArray(r.questions)){
+    box.innerHTML = `<p class="err">문제 목록을 불러오지 못했습니다 (${esc(errText(r))}) <button class="btn ghost inline" data-act="reloadQ" data-testid="quiz-reload">다시 불러오기</button></p>`;
+    box.querySelector('[data-act=reloadQ]').addEventListener('click', ev=>{ ev.stopPropagation(); box.innerHTML='<p class="muted">다시 불러오는 중…</p>'; adminLoadQuestions(); });
+    return;
+  }
+  A.questions = r.questions.slice().sort((a,b)=>(+a.idx)-(+b.idx));
+  box.innerHTML = A.questions.map(q=>`
+    <button type="button" class="q-item" data-qid="${esc(q.id)}" data-testid="quiz-item-${esc(q.idx)}">
+      <span class="no">${esc(q.idx)}</span>
+      <span class="tx"><b>${esc(q.text)}</b><small>${q.type==='mc'?'객관식':'단답형'} · 정답: ${esc(q.type==='mc' ? ((q.options||[])[+q.answer]??q.answer) : (q.answer||q.answerText||''))}</small></span>
+      <span class="tag" data-role="tag"></span>
+    </button>`).join('') || '<p class="muted">등록된 문제가 없습니다</p>';
+  adminRender();
+}
+
+async function adminPoll(){
+  if(A.busy) return;
+  A.busy = true;
+  try{
+    const st = await call('getState');
+    if(st.ok){ A.st = st; A.lastOk = Date.now(); }
+    adminRender(!st.ok);
+  } finally { A.busy = false; }
+}
+
+// 서버 값 + 기대 상태를 합친 "지금 보여 줄 상태"
+function adminView(){
+  const st = Object.assign({}, A.st || {});
+  const ex = A.expect;
+  if(ex){
+    const qid = st.question ? String(st.question.id) : '';
+    const caught = (ex.mode===undefined || (st.mode===ex.mode && (ex.closed===undefined || !!st.closed===ex.closed)))
+      && (ex.qid===undefined || qid===ex.qid) && (ex.highlightTeam===undefined || (st.highlightTeam||'')===ex.highlightTeam);
+    if(caught || Date.now()>ex.until){ A.expect = null; }
+    else {
+      if(ex.mode!==undefined){ st.mode = ex.mode; st.closed = ex.closed; }
+      if(ex.question) st.question = ex.question;
+      if(ex.highlightTeam!==undefined) st.highlightTeam = ex.highlightTeam;
+      st._pending = true;
+    }
+  }
+  return st;
+}
+
+function adminRender(failed){
+  const st = adminView();
+  const $ = id => document.getElementById(id);
+  if(!$('aMode')) return;
+  // 상태줄
+  if(A.st){ $('aMode').textContent = modeLabel(st) + (st._pending ? ' · 반영 중' : ''); }
+  $('aMode').dataset.mode = modeKey(st);
+  $('aHl').textContent = st.highlightTeam || '없음';
+  const stale = !A.lastOk || Date.now()-A.lastOk > 10000;
+  $('aDot').className = 'dot ' + (stale ? 'bad' : (failed ? 'warn' : 'ok'));
+  $('aSync').textContent = A.lastOk ? (stale ? '⚠️ 서버 연결 끊김 — 마지막 확인 '+hhmmss(new Date(A.lastOk)) : '확인 '+hhmmss(new Date(A.lastOk))) : '';
+  if(!A.st) return;
+
+  // 팀 카드: 처음 한 번 만들고, 이후에는 글자·득표·강조 클래스만 바꾼다
+  const teams = st.teams || [], votes = st.votes || [];
+  const grid = $('teamGrid');
+  if(grid.children.length !== teams.length){
+    grid.innerHTML = teams.map((t,i)=>`
+      <button type="button" class="t-card" data-team="${i}" data-testid="team-card-${i+1}">
+        <span class="no">${i+1}</span><span class="nm"></span><span class="sg"></span>
+        <span class="vt"><b data-role="v">0</b>표</span><span class="on-air">스크린 강조 중</span>
+      </button>`).join('');
+    adminTeamEditor(teams);
+  }
+  teams.forEach((t,i)=>{
+    const c = grid.children[i];
+    c.querySelector('.nm').textContent = t.name;
+    c.querySelector('.sg').textContent = t.song || '';
+    c.querySelector('[data-role=v]').textContent = votes[i] ?? 0;
+    c.classList.toggle('hl', !!st.highlightTeam && st.highlightTeam===t.name);
+  });
+  $('aVoteCount').textContent = st.voteCount ?? votes.reduce((a,b)=>a+(+b||0),0);
+  const vt = $('voteToggle');
+  const voteOpen = st.mode==='vote' && !st.closed;
+  if(!vt.classList.contains('busy')){
+    vt.firstChild && vt.firstChild.nodeType===3 ? (vt.firstChild.nodeValue = voteOpen ? '🗳 투표 마감하기' : '🗳 투표 열기') : (vt.textContent = voteOpen ? '🗳 투표 마감하기' : '🗳 투표 열기');
+    vt.classList.toggle('closing', voteOpen);
+  }
+
+  // 퀴즈 목록 표시
+  const curQ = st.mode==='quiz' && st.question ? String(st.question.id) : '';
+  document.querySelectorAll('.q-item').forEach(el=>{
+    const id = el.dataset.qid, tag = el.querySelector('[data-role=tag]');
+    const live = id===curQ;
+    el.classList.toggle('live', live);
+    el.classList.toggle('done', !live && A.asked.has(id));
+    tag.textContent = live ? (st.closed ? '정답 공개됨' : '출제 중') : (A.asked.has(id) ? '출제했음' : '');
+  });
+  const qLive = $('qLive');
+  qLive.hidden = !curQ;
+  if(curQ){
+    const ao = st._pending ? [] : (st.answerOrder || []);
+    $('qOrder').textContent = ao.length ? ao.map((t,i)=>`${i+1}위 ${t}번`).join('  ·  ') + `  (총 ${ao.length}개 테이블)` : '아직 없음';
+  }
+}
+
+function adminTeamEditor(teams){
+  const box = document.getElementById('teamEdit'); if(!box) return;
+  box.innerHTML = teams.map((t,i)=>`<div class="te-row"><span>${i+1}</span>
+    <input name="n" value="${esc(t.name)}" placeholder="팀 이름" data-testid="team-edit-name-${i+1}">
+    <input name="s" value="${esc(t.song||'')}" placeholder="노래" data-testid="team-edit-song-${i+1}"></div>`).join('');
+}
+
+/* ---------- 스크린 (B화면) ----------
+   ?screen=auto  : 관리자가 누르는 대로 투표·퀴즈·준비영상·결과 화면이 저절로 바뀐다 (권장).
+   ?screen=vote|quiz|result|transit : 그 화면만 고정해서 보여 준다 (기존 주소 유지).
+   2초마다 상태를 받아, 화면 종류가 바뀔 때만 뼈대를 새로 만들고 나머지는 숫자·글자만 바꾼다. */
+const SCREEN_POLL_MS = 2000;
+const S = { kind:'', key:'', busy:false, lastOk:0 };
+function screenKindFor(st, fixed){
+  if(fixed && fixed!=='auto') return fixed;
+  const m = st.mode;
+  if(m==='vote') return 'vote';
+  if(m==='quiz') return 'quiz';
+  if(m==='transit') return 'transit';
+  if(m==='result') return 'result';
+  return 'idle';
+}
+async function screenTick(fixed){
+  if(S.busy) return;
+  S.busy = true;
+  try{
+    const st = await call('getState');
+    if(!st.ok){ screenOffline(); return; }
+    S.lastOk = Date.now(); screenOffline();
+    const kind = screenKindFor(st, fixed);
+    const qid = st.question ? String(st.question.id) : '';
+    const key = kind + '|' + (kind==='quiz' ? qid : '') + '|' + (st.teams||[]).map(t=>t.name).join('/');
+    if(key !== S.key){ S.key = key; S.kind = kind; screenBuild(kind, st); }
+    screenUpdate(kind, st);
+  } finally { S.busy = false; }
+}
+function screenOffline(){
+  let el = document.getElementById('sOff');
+  const off = S.lastOk && Date.now()-S.lastOk > 12000;
+  if(!el){ el = h('div', {id:'sOff', class:'s-off'}); document.body.appendChild(el); }
+  el.textContent = off ? '연결 재시도 중…' : '';
+  el.style.display = off ? 'block' : 'none';
+}
+function screenBuild(kind, st){
+  document.body.classList.add('screen');
+  const teams = st.teams || [];
+  let inner = '';
+  if(kind==='vote' || kind==='result'){
+    inner = `<h1 class="s-title">${kind==='vote' ? '🎤 노래자랑 투표' : '🏆 최종 결과'}</h1>
+      <p class="s-sub" id="sSub"></p>
+      <div class="s-stage" id="sStage" hidden><small>지금 무대</small><b id="sStageName"></b><span id="sStageSong"></span></div>
+      <div class="s-teams" id="sTeams">${teams.map((t,i)=>`
+        <div class="s-team" data-i="${i}"><span class="no">${i+1}</span><span class="nm">${esc(t.name)}</span>
+        <span class="bar"><i></i></span><b class="vt">0</b></div>`).join('')}</div>`;
   } else if(kind==='quiz'){
     const q = st.question;
-    inner = q ? `<h1 class="title" style="font-size:64px">❓ 퀴즈 ${q.idx}</h1>
-      <div style="font-size:44px;line-height:1.5;margin:20px 0">${esc(q.text)}</div>
-      ${q.type==='mc' ? q.options.map((o,i)=>`<div style="font-size:32px;margin:10px 0">${i+1}. ${esc(o)}</div>`).join('')
-        : `<div style="font-size:26px;color:var(--gold2)">답을 적어 제출해 주세요</div>`}
-      ${(st.answerOrder&&st.answerOrder.length)?`<div style="margin-top:18px;padding:10px;border:1px solid var(--gold);border-radius:8px">
-        <div style="font-size:22px;color:var(--gold2)">⚡ 빠른 정답 테이블 TOP ${Math.min(st.answerOrder.length,5)}</div>
-        <div style="font-size:26px;font-weight:800;margin-top:6px">${st.answerOrder.slice(0,5).map(t=>t+'번').join(' → ')}</div></div>`:''}
-      ${q.closed?`<div style="font-size:36px;color:var(--gold2);margin-top:20px">정답: ${esc(q.answerText??'')}</div>`:''}`
-      : `<h1 class="title" style="font-size:64px">❓ 퀴즈</h1><p class="sub" style="font-size:32px">문제를 기다리는 중…</p>`;
-  } else if(kind==='result'){
-    const st2 = st;
-    const ao = st2.answerOrder||[];
-    inner = `<h1 class="title" style="font-size:72px">🏆 최종 결과</h1>
-      ${teams.map((t,i)=>`<div style="display:flex;justify-content:space-between;font-size:40px;font-weight:800;margin:10px 0"><span>${i+1}. ${esc(t.name)}</span><b style="color:var(--gold2)">${(st2.votes||[])[i]??0}표</b></div>`).join('')}
-      ${ao.length?`<div style="margin-top:20px;font-size:28px;color:var(--gold2)">⚡ 빠른 정답 TOP: ${ao.slice(0,5).map(t=>t+'번').join(' → ')}</div>`:''}`;
+    inner = q ? `<h1 class="s-title">❓ 퀴즈 ${esc(q.idx)}</h1>
+      <div class="s-q">${esc(q.text)}</div>
+      ${q.type==='mc' ? `<div class="s-opts">${(q.options||[]).map((o,i)=>`<div class="s-opt" data-i="${i}"><b>${i+1}</b> ${esc(o)}</div>`).join('')}</div>`
+        : `<p class="s-sub">테이블 폰으로 답을 적어 제출해 주세요</p>`}
+      <div class="s-fast" id="sFast" hidden><small>⚡ 빠른 제출 테이블 TOP 5</small><b id="sFastList"></b></div>
+      <div class="s-answer" id="sAnswer" hidden></div>`
+      : `<h1 class="s-title">❓ 퀴즈</h1><p class="s-sub">곧 문제가 나갑니다</p>`;
+  } else if(kind==='transit'){
+    inner = `<div class="s-transit">
+      <video id="sVideo" src="assets/transit-video.mp4" autoplay muted loop playsinline></video>
+      <div class="s-wait" id="sWait"><div class="spark"></div><h1 class="s-title">잠시 후 시작합니다</h1><p class="s-sub">2026 송년의 밤</p></div></div>`;
   } else {
-    inner = `<h1 class="title" style="font-size:72px">🏆 최종 결과</h1>`;
+    inner = `<h1 class="s-title big">2026 송년의 밤</h1><p class="s-sub">미얀마 한인회 송년회</p>
+      <div class="s-stage" id="sStage" hidden><small>지금 무대</small><b id="sStageName"></b><span id="sStageSong"></span></div>`;
   }
-  $app.innerHTML = `<div class="card" style="max-width:none;height:96vh;display:flex;align-items:center;justify-content:center">
-    <div class="inner" style="width:100%">${inner}</div></div>`;
+  $app.innerHTML = `<div class="s-frame" data-testid="screen-root" data-kind="${kind}"><div class="s-inner">${inner}</div></div>`;
+  const v = document.getElementById('sVideo');
+  if(v){
+    const showWait = ()=>{ v.style.display='none'; document.getElementById('sWait').style.display='flex'; };
+    v.addEventListener('error', showWait);
+    v.addEventListener('playing', ()=>{ document.getElementById('sWait').style.display='none'; });
+    setTimeout(()=>{ if(v.readyState<2) showWait(); }, 2500);
+  }
+}
+function screenUpdate(kind, st){
+  const teams = st.teams || [], votes = (st.votes||[]).map(v=>+v||0);
+  const stage = document.getElementById('sStage');
+  if(stage){
+    const i = teams.findIndex(t=>st.highlightTeam && t.name===st.highlightTeam);
+    stage.hidden = i<0;
+    if(i>=0){ document.getElementById('sStageName').textContent = `${i+1}. ${teams[i].name}`; document.getElementById('sStageSong').textContent = teams[i].song || ''; }
+  }
+  if(kind==='vote' || kind==='result'){
+    const max = Math.max(1, ...votes);
+    const sub = document.getElementById('sSub');
+    if(kind==='vote') sub.textContent = st.mode==='vote' && !st.closed ? '테이블 폰에서 투표해 주세요!' : '투표 마감 — 집계 중';
+    else sub.textContent = `총 ${votes.reduce((a,b)=>a+b,0)}표`;
+    const rows = [...document.querySelectorAll('.s-team')];
+    rows.forEach((row,i)=>{
+      row.querySelector('.vt').textContent = votes[i] ?? 0;
+      row.querySelector('.bar i').style.width = Math.round(100*(votes[i]||0)/max) + '%';
+      row.classList.toggle('hl', !!st.highlightTeam && teams[i] && teams[i].name===st.highlightTeam);
+    });
+    if(kind==='result'){
+      // 득표순으로 줄 순서만 바꾼다(요소는 그대로)
+      const box = document.getElementById('sTeams');
+      rows.slice().sort((a,b)=>(votes[+b.dataset.i]||0)-(votes[+a.dataset.i]||0)).forEach(r=>box.appendChild(r));
+      rows.forEach(r=>r.classList.remove('first'));
+      if(votes.some(v=>v>0)) box.firstElementChild.classList.add('first');
+    }
+  } else if(kind==='quiz' && st.question){
+    const q = st.question, ao = st.answerOrder || [];
+    const fast = document.getElementById('sFast');
+    fast.hidden = !ao.length;
+    document.getElementById('sFastList').textContent = ao.slice(0,5).map(t=>t+'번').join('  →  ');
+    const ans = document.getElementById('sAnswer');
+    const reveal = st.mode==='quiz' && !!st.closed;
+    ans.hidden = !reveal;
+    if(reveal){
+      const label = q.type==='mc' ? `${(+q.answer)+1}번 ${(q.options||[])[+q.answer]??''}` : (q.answer||'');
+      ans.innerHTML = `<b>정답: ${esc(label)}</b>${q.answerText && q.answerText!==String(q.answer) ? `<small>${esc(q.answerText)}</small>` : ''}`;
+    }
+    document.querySelectorAll('.s-opt').forEach(o=>o.classList.toggle('right', reveal && +o.dataset.i===+q.answer));
+  }
+}
+function screen(kind){
+  const valid = ['auto','vote','quiz','result','transit'];
+  const fixed = valid.includes(kind) ? kind : 'auto';
+  screenTick(fixed);
+  setInterval(()=>screenTick(fixed), SCREEN_POLL_MS);
 }
 
 /* ---------- 라우팅 ---------- */
-(async function(){
+(function(){
   const admin = qs.get('admin'), screenMode = qs.get('screen'), table = qs.get('table');
-  if(screenMode){ await screen(screenMode); setInterval(()=>screen(screenMode), 6000); }
-  else if(admin!==null){ document.body.classList.add('admin'); adminGate(); }
-  else if(table){ await attendee(+table); setInterval(()=>{ const b=document.getElementById('body'); if(b && sessionStorage.getItem('sn_tpw_'+table)) renderGuestBody(b,+table); }, 6000); }
+  if(screenMode){ screen(screenMode); }
+  else if(admin!==null){ document.body.classList.add('admin'); adminResume(); }
+  else if(table){ attendee(+table); }
   else {
     card(`<h1 class="title">2026 송년의 밤</h1>
       <p class="sub">미얀마 한인회 송년회 QR 참여</p>
-      <p style="font-size:16px;line-height:1.8">테이블에 비치된 QR코드를 스캔해 주세요.<br>테이블 번호: <input class="pin" id="t" style="max-width:120px" inputmode="numeric"> <button class="btn" onclick="location.search='?table='+document.getElementById('t').value">이동</button></p>`);
+      <p class="lead">테이블에 놓인 QR코드를 스캔해 주세요.</p>
+      <input class="pin" id="t" inputmode="numeric" placeholder="테이블 번호" data-testid="home-table">
+      <button class="btn" id="tgo">이동</button>`);
+    const go = ()=>{ const n = +document.getElementById('t').value; if(n>=1 && n<=40) location.search = '?table='+n; };
+    document.getElementById('tgo').addEventListener('click', go);
+    document.getElementById('t').addEventListener('keydown', e=>{ if(e.key==='Enter') go(); });
   }
 })();
