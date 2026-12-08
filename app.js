@@ -715,10 +715,14 @@ function screenUpdate(kind, st){
     const reveal = st.mode==='quiz' && !!st.closed;
     ans.hidden = !reveal;
     if(reveal){
-      const label = q.type==='mc' ? `${(+q.answer)+1}번 ${(q.options||[])[+q.answer]??''}` : (q.answer||'');
-      ans.innerHTML = `<b>정답: ${esc(label)}</b>${q.answerText && q.answerText!==String(q.answer) ? `<small>${esc(q.answerText)}</small>` : ''}`;
+      // 백엔드에 따라 정답 번호(answer)가 없고 해설(answerText)만 올 수 있다. 그때는 해설만 보인다.
+      const hasAns = q.answer!==undefined && q.answer!==null && q.answer!=='';
+      const label = !hasAns ? (q.answerText||'') : q.type==='mc' ? `${(+q.answer)+1}번 ${(q.options||[])[+q.answer]??''}` : String(q.answer);
+      const extra = hasAns && q.answerText && q.answerText!==String(q.answer) ? `<small>${esc(q.answerText)}</small>` : '';
+      ans.innerHTML = label ? `<b>정답: ${esc(label)}</b>${extra}` : '<b>정답 공개</b>';
     }
-    document.querySelectorAll('.s-opt').forEach(o=>o.classList.toggle('right', reveal && +o.dataset.i===+q.answer));
+    const hasA = q.answer!==undefined && q.answer!==null && q.answer!=='';
+    document.querySelectorAll('.s-opt').forEach(o=>o.classList.toggle('right', reveal && hasA && +o.dataset.i===+q.answer));
   }
 }
 function screen(kind){
