@@ -26,7 +26,40 @@ async function call(action, data){
 }
 
 /* ---------- 참석자 ---------- */
+function tableGate(tableNo){
+  card(`
+    <h1 class="title">2026 송년의 밤</h1>
+    <p class="sub">미얀마 한인회 노래자랑 · 퀴즈 참여</p>
+    <div class="tbl-badge">${tableNo}번 테이블</div>
+    <p style="font-size:15px;margin:6px 0">테이블 비밀번호 4자리를 입력해 주세요<br><span style="font-size:13px;color:var(--cream)">(테이블 QR 스탠드 옆에 적혀 있습니다)</span></p>
+    <input class="pin" id="tpw" maxlength="4" inputmode="numeric" placeholder="****">
+    <button class="btn" id="tgo">참여하기</button>
+    <div class="err" id="terr"></div>
+    <p class="note">한 테이블당 한 분만 참여할 수 있습니다</p>
+  `);
+  const go = async()=>{
+    const pw = document.getElementById('tpw').value.trim();
+    if(pw.length!==4){ document.getElementById('terr').textContent='4자리 비밀번호를 입력해 주세요'; return; }
+    const r = await call('tableLogin',{table:tableNo, pw});
+    if(r.ok){ sessionStorage.setItem('sn_tpw_'+tableNo, pw); attendee(tableNo); }
+    else{ document.getElementById('terr').textContent = r.error==='not registered'
+      ? '아직 이 테이블이 등록되지 않았습니다. 운영진에게 문의해 주세요'
+      : '비밀번호가 올바르지 않습니다'; }
+  };
+  document.getElementById('tgo').onclick = go;
+  document.getElementById('tpw').onkeydown = e=>{ if(e.key==='Enter') go(); };
+}
+
 async function attendee(tableNo){
+  const saved = sessionStorage.getItem('sn_tpw_'+tableNo);
+  if(saved){
+    const chk = await call('tableLogin',{table:tableNo, pw:saved});
+    if(chk.ok){ await attendeeBody(tableNo); return; }
+    sessionStorage.removeItem('sn_tpw_'+tableNo);
+  }
+  tableGate(tableNo);
+}
+async function attendeeBody(tableNo){
   const state = await call('getState');
   if(!state.ok){ card('⚠️ 시스템에 연결할 수 없습니다.<p class=err>잠시 후 다시 시도해 주세요</p>'); return; }
   card(`
@@ -182,7 +215,7 @@ async function screen(kind){
   const admin = qs.get('admin'), screenMode = qs.get('screen'), table = qs.get('table');
   if(screenMode){ await screen(screenMode); setInterval(()=>screen(screenMode), 6000); }
   else if(admin!==null){ document.body.classList.add('admin'); sessionStorage.getItem(ADMIN_KEY) ? adminMain(sessionStorage.getItem(ADMIN_KEY)) : adminGate(); }
-  else if(table){ await attendee(+table); setInterval(()=>{ const b=document.getElementById('body'); if(b) renderGuestBody(b,+table); }, 6000); }
+  else if(table){ await attendee(+table); setInterval(()=>{ const b=document.getElementById('body'); if(b && sessionStorage.getItem('sn_tpw_'+table)) renderGuestBody(b,+table); }, 6000); }
   else {
     card(`<h1 class="title">2026 송년의 밤</h1>
       <p class="sub">미얀마 한인회 송년회 QR 참여</p>
