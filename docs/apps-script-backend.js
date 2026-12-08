@@ -128,7 +128,8 @@ function quizAnswer(b){
 }
 function setMode(b){
   if(String(b.pin)!==String(getPinValue())) return {ok:false,error:'auth'};
-  const key = String(b.mode) + (String(b.open)==='true' ? '_open' : '_closed');
+  const openFlag = String(b.open).toLowerCase()==='true' || String(b.open)==='1' || b.open===true;
+  const key = String(b.mode) + (openFlag ? '_open' : '_closed');
   setState('mode', key);
   return {ok:true, mode:key};
 }
