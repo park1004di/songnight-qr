@@ -24,6 +24,7 @@ function doGet(e){
       case 'nextQuestion': return json(nextQuestion(body));
       case 'setTeams':     return json(setTeams(body));
       case 'seedDemo':     return json(seedDemo(body));
+      case 'tableLogin':   return json(tableLogin(body));
       default:             return json({ok:true, mode:'ready'});
     }
   }catch(err){ return json({ok:false,error:String(err)}); }
@@ -40,6 +41,7 @@ function sh(name){
   return s;
 }
 function ensureSheets(){
+  genTablePws();
   const v = sh('votes');   if(v.getLastRow()===0) v.appendRow(['timestamp','table','team']);
   const q = sh('quiz');    if(q.getLastRow()===0) q.appendRow(['timestamp','table','qid','answer']);
   const s = sh('state');
@@ -61,6 +63,26 @@ function setState(k,v){ const s=sh('state').getDataRange().getValues();
   sh('state').appendRow([k,v]);
 }
 function getPinValue(){ return stateMap().pin || DEFAULT_PIN; }
+function tableLogin(b){
+  const ts = sh('tablepw');
+  if(ts.getLastRow()<=1) ts.appendRow(['table','pw']);
+  const rows = ts.getDataRange().getValues().slice(1);
+  const hit = rows.find(r=>String(r[0])===String(b.table));
+  if(hit) return {ok: String(hit[1])===String(b.pw)};
+  // 최초 접근: 랜덤 4자리 생성 후 입력값과 비교(등록 전이면 실패)
+  return {ok:false, error:'not registered'};
+}
+function genTablePws(){
+  const ts = sh('tablepw');
+  if(ts.getLastRow()>1) return;
+  const used = {};
+  for(let n=1;n<=40;n++){
+    let pw;
+    do { pw = String(Math.floor(1000+Math.random()*9000)); } while(used[pw]);
+    used[pw]=1;
+    ts.appendRow([n,pw]);
+  }
+}
 function getState(){
   const m = stateMap();
   const teams = String(m.teams||'1팀|2팀|3팀|4팀|5팀').split('|');
