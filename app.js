@@ -136,19 +136,29 @@ function adminGate(){
     <div class="err" id="err"></div>
   `);
   let fails = +(sessionStorage.getItem('sn_fails')||0);
+  if(fails>=5){
+    sessionStorage.setItem('sn_fails',0); fails=0;  // 페이지 재방문 시 잠금 해제
+  }
   document.getElementById('go').onclick = async()=>{
+    const btn=document.getElementById('go');
     const pin = document.getElementById('pin').value.trim();
+    if(!pin){ document.getElementById('err').textContent='PIN을 입력해 주세요'; return; }
+    btn.disabled=true; btn.textContent='확인 중…';
     const r = await call('adminLogin',{pin});
+    btn.disabled=false; btn.textContent='관리자 화면 열기';
     if(r.ok){
       sessionStorage.setItem(ADMIN_KEY, pin);
+      sessionStorage.setItem('sn_fails',0);
       adminMain(pin);
+    }else if(r.error==='network'||r.error==='timeout'){
+      document.getElementById('err').textContent='서버 연결이 지연되고 있습니다. 다시 시도해 주세요';
     }else{
       fails++; sessionStorage.setItem('sn_fails',fails);
       document.getElementById('err').textContent = fails>=5
         ? `비밀번호 5회 실패 — 30초 후 다시 시도해 주세요`
         : `비밀번호가 올바르지 않습니다 (${fails}/5)`;
       if(fails>=5){
-        document.getElementById('go').disabled=true;
+        btn.disabled=true;
         setTimeout(()=>{sessionStorage.setItem('sn_fails',0);location.reload()},30000);
       }
     }
