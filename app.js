@@ -123,6 +123,7 @@ async function adminMain(pin){
   const st = await call('getState',{pin});
   if(!st.ok){ card('⚠️ PIN이 올바르지 않거나 연결 실패'); return; }
   const teams = st.teams||[];
+  document.querySelector('.card')?.classList.add('fullscreen');
   card(`
     <h1 class="title">관리자</h1>
     <p class="sub">현재 모드: <b id="mode">${st.mode==='vote'?'노래자랑 투표':st.mode==='quiz'?'퀴즈':'대기'}</b></p>
@@ -180,7 +181,7 @@ async function screen(kind){
 (async function(){
   const admin = qs.get('admin'), screenMode = qs.get('screen'), table = qs.get('table');
   if(screenMode){ await screen(screenMode); setInterval(()=>screen(screenMode), 6000); }
-  else if(admin!==null){ sessionStorage.getItem(ADMIN_KEY) ? adminMain(sessionStorage.getItem(ADMIN_KEY)) : adminGate(); }
+  else if(admin!==null){ document.body.classList.add('admin'); sessionStorage.getItem(ADMIN_KEY) ? adminMain(sessionStorage.getItem(ADMIN_KEY)) : adminGate(); }
   else if(table){ await attendee(+table); setInterval(()=>{ const b=document.getElementById('body'); if(b) renderGuestBody(b,+table); }, 6000); }
   else {
     card(`<h1 class="title">2026 송년의 밤</h1>
