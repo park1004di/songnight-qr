@@ -23,11 +23,14 @@ NS=${PROJECT}-default-rtdb
 DB="http://127.0.0.1:${PORT}"
 EMU_DIR=/tmp/opencode/emu-minimax
 LOG=/tmp/opencode/emulator-run.log
-mkdir -p "$EMU_DIR" /tmp/opencode
+mkdir -p "$EMU_DIR/docs" /tmp/opencode
+# 규칙 파일을 에뮬레이터 설정 폴더로 복사하고 상대경로로 참조한다.
+# (절대경로를 쓰면 체크아웃 위치에 따라 경로가 깨진다)
+cp "${REPO}/docs/firebase-rules.json" "$EMU_DIR/docs/firebase-rules.json"
 
 cat > "$EMU_DIR/firebase.json" <<EOF
 {
-  "database": { "rules": "${REPO}/docs/firebase-rules.json" },
+  "database": { "rules": "docs/firebase-rules.json" },
   "emulators": { "database": { "port": ${PORT} }, "ui": { "enabled": false } }
 }
 EOF

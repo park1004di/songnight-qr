@@ -100,7 +100,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   /* ---------- 0-1. 규칙 적용 확인 (네임스페이스 함정 방지) ---------- */
   section('0-1. 보안 규칙 적용 확인');
-  const ruleProbe = await rawWrite('secrets/adminPin', { h: 'probe' }, 'PUT');
+  /* 탐침은 secrets/tablePws/0 을 쓴다.
+     secrets/adminPin 에 쓰면, 규칙이 적용되지 않은 네임스페이스(거짓 성공 상태)에서
+     관리자 PIN 해시까지 덮어써 버리기 때문이다. 표 비밀번호 한 칸이 그보다 낫다. */
+  const ruleProbe = await rawWrite('secrets/tablePws/0', { h: 'probe' }, 'PUT');
   const rulesOn = ruleProbe.status === 401 || ruleProbe.status === 403;
   check('규칙 강제 확인 (무승인 secrets 쓰기 → 401/403)', rulesOn, 'HTTP ' + ruleProbe.status);
   if (!rulesOn) {
