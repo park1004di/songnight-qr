@@ -35,7 +35,7 @@
     "votes": {
       ".read": true,
       "$table": {
-        ".write": "(root.child('state').child('pub').child('auth').child('h').val() === root.child('secrets').child('adminPin').child('h').val()) || (!data.exists() && root.child('proof').child('tbl').child($table).child('h').val() === root.child('secrets').child('tablePws').child($table).child('h').val() && root.child('state').child('pub').child('data').child('mode').val() === 'vote' && root.child('state').child('pub').child('data').child('closed').val() !== true)"
+        ".write": "(root.child('state').child('pub').child('auth').child('h').val() === root.child('secrets').child('adminPin').child('h').val()) || (!data.exists() && root.child('proof').child('tbl').child($table).child('h').val() === root.child('secrets').child('tablePws').child($table).child('h').val() && (root.child('state').child('pub').child('data').child('mode').val() === 'vote_open' || root.child('state').child('pub').child('data').child('mode').val() === 'vote') && root.child('state').child('pub').child('data').child('closed').val() !== true)"
       }
     },
 
@@ -43,7 +43,7 @@
       ".read": true,
       "$qid": {
         "$table": {
-          ".write": "(root.child('state').child('pub').child('auth').child('h').val() === root.child('secrets').child('adminPin').child('h').val()) || (!data.exists() && root.child('proof').child('tbl').child($table).child('h').val() === root.child('secrets').child('tablePws').child($table).child('h').val() && root.child('state').child('pub').child('data').child('mode').val() === 'quiz' && root.child('state').child('pub').child('data').child('closed').val() !== true && root.child('state').child('pub').child('data').child('question').child('id').val() === $qid)"
+          ".write": "(root.child('state').child('pub').child('auth').child('h').val() === root.child('secrets').child('adminPin').child('h').val()) || (!data.exists() && root.child('proof').child('tbl').child($table).child('h').val() === root.child('secrets').child('tablePws').child($table).child('h').val() && (root.child('state').child('pub').child('data').child('mode').val() === 'quiz_open' || root.child('state').child('pub').child('data').child('mode').val() === 'quiz') && root.child('state').child('pub').child('data').child('closed').val() !== true && root.child('state').child('pub').child('data').child('question').child('id').val() === $qid)"
         }
       }
     },

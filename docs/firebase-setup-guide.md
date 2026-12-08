@@ -114,14 +114,21 @@ npm i -g firebase-tools
 
 # 2) 에뮬레이터 기동 + 검증 자동 실행 (규칙 그대로)
 bash tools/run-local-verify.sh
-# → 백엔드 42항목 + 인수인계 시나리오 50항목 검증
+# → 백엔드 42항목 + 인수인계 시나리오 67항목 검증
 
 # 인수인계 시나리오만 따로 돌리기
 node tools/verify-acceptance.js \
   --url "http://127.0.0.1:9100?ns=demo-songnight-minimax-default-rtdb" --pin 1226
 ```
 
-기대 출력 마지막 줄: `전체 42항목 · 성공 42 · 실패 0` / `전체 50항목 · 성공 50 · 실패 0`
+기대 출력 마지막 줄: `전체 42항목 · 성공 42 · 실패 0` / `전체 67항목 · 성공 67 · 실패 0`
+
+관리자 3탭 UI가 실제 Firebase 어댑터와 붙어서 도는지까지 확인하려면(관리자·스크린·폰 실제 구동):
+
+```bash
+bash tools/run-ui-firebase-e2e.sh
+# → UI↔Firebase E2E: 전부 통과 (17항목)
+```
 
 > ⚠️ **네임스페이스 주의 (가장 큰 함정)**
 > 에뮬레이터가 실제로 여는 네임스페이스는 `<프로젝트ID>-default-rtdb` 입니다.

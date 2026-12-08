@@ -54,6 +54,19 @@ done
 if [ -z "$READY" ]; then echo "!! 에뮬레이터 기동 실패"; tail -20 "$LOG"; exit 1; fi
 echo "  준비 완료: ${DB} (ns=${NS})"
 
-echo "▶ 검증"
+echo "▶ 검증 1) 백엔드 규칙·액션 (tools/verify-firebase.js)"
 node tools/verify-firebase.js --url "${DB}?ns=${NS}" --pin 1226
-exit $?
+RC1=$?
+
+echo ""
+echo "▶ 검증 2) 인수인계 시나리오 (tools/verify-acceptance.js)"
+node tools/verify-acceptance.js --url "${DB}?ns=${NS}" --pin 1226
+RC2=$?
+
+echo ""
+if [ "$RC1" -eq 0 ] && [ "$RC2" -eq 0 ]; then
+  echo "▶ 두 검증 모두 통과"
+  exit 0
+fi
+echo "▶ 검증 실패 (verify-firebase=$RC1, verify-acceptance=$RC2)"
+exit 1

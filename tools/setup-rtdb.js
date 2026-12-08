@@ -10,8 +10,8 @@
      3) 보안 규칙 적용 (PUT /.settings/rules.json)
      4) 시드 데이터 적재 (PUT /.json — 콘솔 Import JSON 과 동일 효과)
      5) firebase-config.js 에 baseUrl 반영
-     6) 실서버 검증 실행 (tools/verify-firebase.js 42항목)
-     7) 검증 통과 시 enabled=true 로 전환 + 커밋
+     6) 실서버 검증 실행 (verify-firebase.js 42항목 + verify-acceptance.js 67항목)
+     7) 검증 통과 시 config.js 의 BACKEND=firebase 로 전환 + 커밋
 
    사용법:
      node tools/setup-rtdb.mjs --key /path/to/service-account.json [--pin 1226]
@@ -41,7 +41,7 @@ const DB_OVERRIDE = arg('db', null);
 const DRY = flag('--dry-run');
 const NO_VERIFY = flag('--no-verify');
 const NO_COMMIT = flag('--no-commit');
-const LOCATION = String(arg('location', 'asia-southeast-1'));
+const LOCATION = String(arg('location', 'asia-southeast1'));
 
 function b64url(buf) {
   return Buffer.from(buf).toString('base64').replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
@@ -128,7 +128,7 @@ async function discoverDbUrl(token, projectId) {
     `https://${projectId}.firebaseio.com`,
     `https://${projectId}-default-rtdb.us-central1.firebasedatabase.app`,
     `https://${projectId}-default-rtdb.asia-northeast-2.firebasedatabase.app`,
-    `https://${projectId}-default-rtdb.asia-southeast-1.firebasedatabase.app`
+    `https://${projectId}-default-rtdb.asia-southeast1.firebasedatabase.app`
   ];
   for (const c of candidates) {
     try {
@@ -227,12 +227,14 @@ if (require.main !== module) {
   console.log('  ' + db.url);
 
   if (!NO_VERIFY) {
-    console.log('▶ 실서버 검증 (42항목)');
-    const out = execFileSync('node', [path.join(ROOT, 'tools/verify-firebase.js'), '--url', db.url, '--pin', PIN, '--no-seed'], {
-      cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe']
+    console.log('▶ 실서버 검증 (verify-firebase.js 42항목 + verify-acceptance.js 67항목)');
+    ['tools/verify-firebase.js', 'tools/verify-acceptance.js'].forEach((f) => {
+      const out = execFileSync('node', [path.join(ROOT, f), '--url', db.url, '--pin', PIN, '--no-seed'], {
+        cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe']
+      });
+      console.log(out.split('\n').map(l => '  ' + l).join('\n'));
     });
-    console.log(out.split('\n').map(l => '  ' + l).join('\n'));
-    console.log('▶ 검증 통과 — enabled=true 로 전환');
+    console.log('▶ 검증 통과 — config.js 의 BACKEND 를 firebase 로 전환');
     updateConfig(db.url, true);
   }
 

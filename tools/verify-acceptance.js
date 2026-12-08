@@ -116,7 +116,8 @@ const denied = (r) => r.status === 401 || r.status === 403;
   Object.keys((seedJson.secrets && seedJson.secrets.tablePws) || {}).forEach((k) => {
     tablePws[k] = seedJson.secrets.tablePws[k].pw;
   });
-  const PW = { 1: tablePws['1'], 2: tablePws['2'], 3: tablePws['3'] };
+  const PW = {};
+  for (let i = 1; i <= 40; i++) PW[i] = tablePws[String(i)];
 
   /* 운영 설정 그대로의 어댑터(= 화면이 부르는 것과 동일) */
   const api = FBApi.create({
@@ -253,6 +254,71 @@ const denied = (r) => r.status === 401 || r.status === 403;
   const newSt = await api.call('getState');
   check('새 문제 출제 시 이전 정답 제거', !!(newSt.question && !newSt.question.answerText),
     'answerText=' + JSON.stringify(newSt.question && newSt.question.answerText));
+
+  /* ---------- 7. 화면 계약 (모드값 · 오류 이름) ---------- */
+  section('E. 화면 계약 — 모드 저장값과 오류 이름');
+  await api.call('adminLogin', { pin: PIN });
+
+  const transit = await api.call('setMode', { pin: PIN, mode: 'transit', open: true });
+  const transitRaw = await rawRead('state/pub/data/mode');
+  const transitSt = await api.call('getState');
+  check('setMode transit → 저장값 transit_open', transit.ok === true && transit.mode === 'transit_open' && transitRaw.data === 'transit_open',
+    '저장=' + JSON.stringify(transitRaw.data));
+  check('getState transit → mode=transit, closed=false', transitSt.mode === 'transit' && transitSt.closed === false,
+    `mode=${transitSt.mode} closed=${transitSt.closed}`);
+
+  const result = await api.call('setMode', { pin: PIN, mode: 'result', open: true });
+  const resultRaw = await rawRead('state/pub/data/mode');
+  const resultSt = await api.call('getState');
+  check('setMode result → 저장값 result_open', result.ok === true && result.mode === 'result_open' && resultRaw.data === 'result_open',
+    '저장=' + JSON.stringify(resultRaw.data));
+  check('getState result → mode=result, closed=false', resultSt.mode === 'result' && resultSt.closed === false,
+    `mode=${resultSt.mode} closed=${resultSt.closed}`);
+
+  const transitVote = await api.call('vote', { table: 4, team: 0, pw: PW[4] });
+  check('transit 모드에서 투표 → closed', transitVote.ok === false && transitVote.error === 'closed', 'error=' + transitVote.error);
+
+  await api.call('adminLogin', { pin: PIN });
+  await api.call('setMode', { pin: PIN, mode: 'vote', open: true });
+  const voteRaw = await rawRead('state/pub/data/mode');
+  const voteSt = await api.call('getState');
+  check('setMode vote → 저장값 vote_open', voteRaw.data === 'vote_open', '저장=' + JSON.stringify(voteRaw.data));
+  check('getState vote → mode=vote, closed=false', voteSt.mode === 'vote' && voteSt.closed === false,
+    `mode=${voteSt.mode} closed=${voteSt.closed}`);
+
+  await api.call('adminLogin', { pin: PIN });
+  await api.call('setMode', { pin: PIN, mode: 'vote', open: false });
+  const closedRaw = await rawRead('state/pub/data/mode');
+  const closedSt2 = await api.call('getState');
+  check('setMode 마감 → 저장값 vote_closed', closedRaw.data === 'vote_closed', '저장=' + JSON.stringify(closedRaw.data));
+  check('getState 마감 → mode=vote, closed=true', closedSt2.mode === 'vote' && closedSt2.closed === true,
+    `mode=${closedSt2.mode} closed=${closedSt2.closed}`);
+
+  /* 오류 이름 5종 */
+  const errTableLogin = await api.call('tableLogin', { table: 5, pw: '0000' });
+  check('tableLogin(틀린 pw) 사유 = auth', errTableLogin.ok === false && errTableLogin.error === 'auth', 'error=' + errTableLogin.error);
+
+  await api.call('adminLogin', { pin: PIN });
+  await api.call('setMode', { pin: PIN, mode: 'vote', open: true });
+  const errAuth = await api.call('vote', { table: 5, team: 0, pw: '0000' });
+  check('vote(틀린 pw) 사유 = auth', errAuth.ok === false && errAuth.error === 'auth', 'error=' + errAuth.error);
+  const okVote = await api.call('vote', { table: 5, team: 1, pw: PW[5] });
+  check('vote(정상) 성공', okVote.ok === true, 'error=' + okVote.error);
+  const errDup = await api.call('vote', { table: 5, team: 1, pw: PW[5] });
+  check('vote(중복) 사유 = already voted', errDup.ok === false && errDup.error === 'already voted', 'error=' + errDup.error);
+  await api.call('adminLogin', { pin: PIN });
+  await api.call('setMode', { pin: PIN, mode: 'vote', open: false });
+  const errClosed = await api.call('vote', { table: 6, team: 1, pw: PW[6] });
+  check('vote(마감) 사유 = closed', errClosed.ok === false && errClosed.error === 'closed', 'error=' + errClosed.error);
+
+  await api.call('adminLogin', { pin: PIN });
+  await api.call('askQuestion', { pin: PIN, qid: 'q2' });
+  const errStale = await api.call('quizAnswer', { table: 6, qid: 'q3', answer: '체주팅바데', pw: PW[6] });
+  check('quizAnswer(지난 문제) 사유 = stale question', errStale.ok === false && errStale.error === 'stale question', 'error=' + errStale.error);
+  const okQa = await api.call('quizAnswer', { table: 6, qid: 'q2', answer: 0, pw: PW[6] });
+  check('quizAnswer(정상) 성공', okQa.ok === true, 'error=' + okQa.error);
+  const errAlready = await api.call('quizAnswer', { table: 6, qid: 'q2', answer: 0, pw: PW[6] });
+  check('quizAnswer(중복) 사유 = already', errAlready.ok === false && errAlready.error === 'already', 'error=' + errAlready.error);
 
   /* ---------- 결과 ---------- */
   const failed = results.filter((r) => !r.ok);
