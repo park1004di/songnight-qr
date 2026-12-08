@@ -56,11 +56,17 @@ function ensureSheets(){
   }
 }
 function stateMap(){
+  const cache = CacheService.getScriptCache();
+  const cached = cache.get('stateMap');
+  if(cached){ try{ return JSON.parse(cached); }catch(e){} }
   const s = sh('state').getDataRange().getValues();
   const m={}; s.slice(1).forEach(r=>{ m[String(r[0])]=r[1]; });
   return m;
 }
-function setState(k,v){ const s=sh('state').getDataRange().getValues();
+function setState(k,v){
+  const m = stateMap(); m[String(k)]=v;
+  CacheService.getScriptCache().put('stateMap', JSON.stringify(m), 21600);
+  const s=sh('state').getDataRange().getValues();
   for(let i=1;i<s.length;i++){ if(String(s[i][0])===String(k)){ sh('state').getRange(i+1,2).setValue(v); return; } }
   sh('state').appendRow([k,v]);
 }
