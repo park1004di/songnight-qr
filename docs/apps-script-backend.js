@@ -65,13 +65,15 @@ function setState(k,v){ const s=sh('state').getDataRange().getValues();
 }
 function getPinValue(){ return stateMap().pin || DEFAULT_PIN; }
 function tableLogin(b){
+  genTablePws();
   const ts = sh('tablepw');
-  if(ts.getLastRow()<=1) ts.appendRow(['table','pw']);
   const rows = ts.getDataRange().getValues().slice(1);
   const hit = rows.find(r=>String(r[0])===String(b.table));
   if(hit) return {ok: String(hit[1])===String(b.pw)};
-  // 최초 접근: 랜덤 4자리 생성 후 입력값과 비교(등록 전이면 실패)
-  return {ok:false, error:'not registered'};
+  // 여전히 없으면(누락분) 즉시 신규 발급 후 입력값 채택 — 첫 입력이 그 테이블 비밀번호가 됨
+  const pw = String(b.pw);
+  if(/^\d{4}$/.test(pw)){ ts.appendRow([b.table, pw]); return {ok:true, first:true}; }
+  return {ok:false, error:'invalid'};
 }
 function listTablePws(b){
   if(String(b.pin)!==String(getPinValue())) return {ok:false,error:'auth'};
@@ -81,9 +83,12 @@ function listTablePws(b){
 }
 function genTablePws(){
   const ts = sh('tablepw');
-  if(ts.getLastRow()>1) return;
-  const used = {};
+  if(ts.getLastRow()===0) ts.appendRow(['table','pw']);
+  const rows = ts.getDataRange().getValues().slice(1);
+  const have = {}; rows.forEach(r=>{ have[String(r[0])]=1; });
+  const used = {}; rows.forEach(r=>{ used[String(r[1])]=1; });
   for(let n=1;n<=40;n++){
+    if(have[String(n)]) continue;
     let pw;
     do { pw = String(Math.floor(1000+Math.random()*9000)); } while(used[pw]);
     used[pw]=1;
