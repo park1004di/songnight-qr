@@ -49,7 +49,7 @@ function ensureSheets(){
   const s = sh('state');
   if(s.getLastRow()===0){
     s.appendRow(['key','value']);
-    ['mode:idle','open:false','question:','closed:true','pin:'+DEFAULT_PIN,
+    ['mode:idle_closed','question:','pin:'+DEFAULT_PIN,
      'teams:1팀|2팀|3팀|4팀|5팀','songs:||||'].forEach(x=>{
       const [k,vv]=x.split(':'); s.appendRow([k,vv]);
     });
@@ -101,14 +101,16 @@ function getState(){
   const songs = String(m.songs||'||||').split('|');
   const vrows = sh('votes').getDataRange().getValues().slice(1);
   const votes = teams.map((_,i)=>vrows.filter(r=>String(r[2])===String(i)).length);
-  return {ok:true, mode:m.mode||'idle', closed:String(m.closed)!=='false',
+  const raw = String(m.mode||'idle');
+  const parts = raw.split('_');
+  return {ok:true, mode:parts[0]||'idle', closed:parts[1]!=='open',
     question: m.question ? JSON.parse(m.question) : null,
     teams: teams.map((t,i)=>({name:t, song:songs[i]||''})), votes,
     voteCount: vrows.length};
 }
 function vote(b){
   const m = stateMap();
-  if(m.mode!=='vote' || String(m.closed)==='true') return {ok:false,error:'closed'};
+  if(String(m.mode)!=='vote_open') return {ok:false,error:'closed'};
   const rows = sh('votes').getDataRange().getValues().slice(1);
   if(rows.some(r=>String(r[1])===String(b.table))) return {ok:false,error:'already voted'};
   sh('votes').appendRow([new Date(), b.table, b.team]);
@@ -126,8 +128,9 @@ function quizAnswer(b){
 }
 function setMode(b){
   if(String(b.pin)!==String(getPinValue())) return {ok:false,error:'auth'};
-  setState('mode', b.mode); setState('closed', b.open? 'false':'true');
-  return {ok:true};
+  const key = String(b.mode) + (String(b.open)==='true' ? '_open' : '_closed');
+  setState('mode', key);
+  return {ok:true, mode:key};
 }
 function nextQuestion(b){
   if(String(b.pin)!==String(getPinValue())) return {ok:false,error:'auth'};
