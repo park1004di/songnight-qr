@@ -25,6 +25,7 @@ function doGet(e){
       case 'setTeams':     return json(setTeams(body));
       case 'seedDemo':     return json(seedDemo(body));
       case 'tableLogin':   return json(tableLogin(body));
+      case 'listTablePws': return json(listTablePws(body));
       default:             return json({ok:true, mode:'ready'});
     }
   }catch(err){ return json({ok:false,error:String(err)}); }
@@ -71,6 +72,12 @@ function tableLogin(b){
   if(hit) return {ok: String(hit[1])===String(b.pw)};
   // 최초 접근: 랜덤 4자리 생성 후 입력값과 비교(등록 전이면 실패)
   return {ok:false, error:'not registered'};
+}
+function listTablePws(b){
+  if(String(b.pin)!==String(getPinValue())) return {ok:false,error:'auth'};
+  genTablePws();
+  const rows = sh('tablepw').getDataRange().getValues().slice(1);
+  return {ok:true, pws: rows.map(r=>[Number(r[0]), String(r[1])])};
 }
 function genTablePws(){
   const ts = sh('tablepw');
