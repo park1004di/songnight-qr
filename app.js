@@ -167,7 +167,10 @@ function adminGate(){
 
 async function adminMain(pin){
   const st = await call('getState',{pin});
-  if(!st.ok){ card('⚠️ PIN이 올바르지 않거나 연결 실패'); return; }
+  if(!st.ok){
+    card('⚠️ 연결 실패 또는 PIN 오류<p class="err"></p><button class="btn" onclick="sessionStorage.removeItem(ADMIN_KEY);location.href='?admin=1'">PIN 다시 입력</button>');
+    return;
+  }
   const teams = st.teams||[];
   document.querySelector('.card')?.classList.add('fullscreen');
   card(`
@@ -289,7 +292,7 @@ async function screen(kind){
 (async function(){
   const admin = qs.get('admin'), screenMode = qs.get('screen'), table = qs.get('table');
   if(screenMode){ await screen(screenMode); setInterval(()=>screen(screenMode), 6000); }
-  else if(admin!==null){ document.body.classList.add('admin'); sessionStorage.getItem(ADMIN_KEY) ? adminMain(sessionStorage.getItem(ADMIN_KEY)) : adminGate(); }
+  else if(admin!==null){ document.body.classList.add('admin'); adminGate(); }
   else if(table){ await attendee(+table); setInterval(()=>{ const b=document.getElementById('body'); if(b && sessionStorage.getItem('sn_tpw_'+table)) renderGuestBody(b,+table); }, 6000); }
   else {
     card(`<h1 class="title">2026 송년의 밤</h1>
