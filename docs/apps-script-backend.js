@@ -138,7 +138,7 @@ function vote(b){
 }
 function quizAnswer(b){
   const m = stateMap();
-  if(m.mode!=='quiz' || !m.question) return {ok:false,error:'closed'};
+  if(String(m.mode)!=='quiz_open' || !m.question) return {ok:false,error:'closed'};
   const q = JSON.parse(m.question);
   if(String(b.qid)!==String(q.id)) return {ok:false,error:'stale question'};
   const rows = sh('quiz').getDataRange().getValues().slice(1);
