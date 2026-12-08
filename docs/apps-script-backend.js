@@ -129,7 +129,8 @@ function getState(){
 }
 function vote(b){
   const m = stateMap();
-  if(String(m.mode)!=='vote_open') return {ok:false,error:'closed'};
+  if(String(m.mode).indexOf('vote')!==0) return {ok:false,error:'closed'};
+  if(String(m.mode)==='vote_closed') return {ok:false,error:'closed'};
   const rows = sh('votes').getDataRange().getValues().slice(1);
   if(rows.some(r=>String(r[1])===String(b.table))) return {ok:false,error:'already voted'};
   sh('votes').appendRow([new Date(), b.table, b.team]);
