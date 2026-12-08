@@ -277,6 +277,7 @@
             text: pub.question.text,
             options: Array.isArray(pub.question.options) ? pub.question.options : [],
             closed: !!pub.closed,
+            answer: (pub.revealed && pub.revealed.answer !== undefined) ? pub.revealed.answer : null,
             answerText: (pub.revealed && pub.revealed.answerText) ? pub.revealed.answerText : ''
           };
         }
