@@ -1,0 +1,13 @@
+
+# 로컬 Firebase 에뮬레이터용 (커밋하지 않음)
+.firebase/
+firebase-debug.log
+firestore-debug.log
+ui-debug.log
+
+# Firebase RTDB 에뮬레이터 로그
+database-debug.log
+
+# 평문 비밀번호가 들어가는 산출물 (커밋 금지 — 로컬에서 make-seed.js 로 생성)
+docs/firebase-seed.json
+docs/table-passwords.txt

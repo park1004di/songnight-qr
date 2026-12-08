@@ -1,0 +1,65 @@
+{
+  "rules": {
+    "state": {
+      "pub": {
+        "data": {
+          ".read": true,
+          ".write": "root.child('state').child('pub').child('auth').child('h').val() === root.child('secrets').child('adminPin').child('h').val()"
+        },
+        "auth": {
+          ".write": "newData.val() === null || (newData.child('h').val() === root.child('secrets').child('adminPin').child('h').val() && !data.parent().child('auth').exists())"
+        }
+      }
+    },
+
+    "secrets": {
+      "adminPin": {
+        ".write": "newData.child('h').val() === data.child('h').val() || (newData.child('oldH').val() === data.child('h').val() && newData.child('h').val() != null)"
+      },
+      "tablePws": {
+        ".read": "root.child('state').child('pub').child('auth').child('h').val() === root.child('secrets').child('adminPin').child('h').val()",
+        "$table": {
+          ".read": "root.child('state').child('pub').child('auth').child('h').val() === root.child('secrets').child('adminPin').child('h').val()"
+        }
+      }
+    },
+
+    "proof": {
+      "tbl": {
+        "$table": {
+          ".write": "newData.val() === null || (newData.child('h').val() === root.child('secrets').child('tablePws').child($table).child('h').val() && !data.parent().child($table).exists())"
+        }
+      }
+    },
+
+    "votes": {
+      ".read": true,
+      "$table": {
+        ".write": "(root.child('state').child('pub').child('auth').child('h').val() === root.child('secrets').child('adminPin').child('h').val()) || (!data.exists() && root.child('proof').child('tbl').child($table).child('h').val() === root.child('secrets').child('tablePws').child($table).child('h').val() && root.child('state').child('pub').child('data').child('mode').val() === 'vote' && root.child('state').child('pub').child('data').child('closed').val() !== true)"
+      }
+    },
+
+    "quizans": {
+      ".read": true,
+      "$qid": {
+        "$table": {
+          ".write": "(root.child('state').child('pub').child('auth').child('h').val() === root.child('secrets').child('adminPin').child('h').val()) || (!data.exists() && root.child('proof').child('tbl').child($table).child('h').val() === root.child('secrets').child('tablePws').child($table).child('h').val() && root.child('state').child('pub').child('data').child('mode').val() === 'quiz' && root.child('state').child('pub').child('data').child('closed').val() !== true && root.child('state').child('pub').child('data').child('question').child('id').val() === $qid)"
+        }
+      }
+    },
+
+    "questions": {
+      ".read": true,
+      "$qid": {
+        ".write": "root.child('state').child('pub').child('auth').child('h').val() === root.child('secrets').child('adminPin').child('h').val()"
+      }
+    },
+
+    "qanswers": {
+      ".read": "root.child('state').child('pub').child('auth').child('h').val() === root.child('secrets').child('adminPin').child('h').val()",
+      "$qid": {
+        ".write": "root.child('state').child('pub').child('auth').child('h').val() === root.child('secrets').child('adminPin').child('h').val()"
+      }
+    }
+  }
+}

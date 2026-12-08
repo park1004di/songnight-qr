@@ -5,6 +5,9 @@
    ============================================================ */
 const qs = new URLSearchParams(location.search);
 const API_URL = window.CONFIG.API_URL;
+/* 백엔드 스위치: config.js 의 CONFIG.BACKEND 가 'firebase' 면 Firebase RTDB REST 로 바꾸고,
+   아니면 아래 Apps Script GET 경로를 그대로 쓴다. (call(action, params) 계약은 동일) */
+const FB_API = (window.SongNightAPI && window.SongNightAPI.enabled) ? window.SongNightAPI : null;
 
 const $app = document.getElementById('app');
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
@@ -20,6 +23,7 @@ function card(inner){
    - 같은 값을 d(JSON)에도 넣는다: pw처럼 쿼리 목록에 없는 값은 d에서만 읽힌다.
    형태: call(action, params) -> Promise<JSON>. 실패 시 {ok:false, error:'network'|'timeout'}. */
 async function call(action, data){
+  if (FB_API) return FB_API.call(action, data||{});
   const params = Object.assign({}, data||{});
   const u = new URL(API_URL);
   u.searchParams.set('action', action);

@@ -1,0 +1,18 @@
+{
+  "database": {
+    "rules": "docs/firebase-rules.json"
+  },
+  "hosting": {
+    "public": ".",
+    "ignore": ["firebase.json", "**/.*", "**/node_modules/**", "tools/**", "docs/**"]
+  },
+  "emulators": {
+    "database": {
+      "host": "127.0.0.1",
+      "port": 9001
+    },
+    "ui": {
+      "enabled": false
+    }
+  }
+}
