@@ -23,6 +23,9 @@ function doGet(e){
       case 'setMode':      return json(setMode(body));
       case 'nextQuestion': return json(nextQuestion(body));
       case 'setTeams':     return json(setTeams(body));
+      case 'highlight':    return json(highlightTeam(body));
+      case 'listQuestions': return json(listQuestions(body));
+      case 'askQuestion':  return json(askQuestion(body));
       case 'seedDemo':     return json(seedDemo(body));
       case 'version':      return json({ok:true, version:'v5-tablepw'});
       case 'tableLogin':   return json(tableLogin(body));
@@ -113,10 +116,16 @@ function getState(){
   const votes = teams.map((_,i)=>vrows.filter(r=>String(r[2])===String(i)).length);
   const raw = String(m.mode||'idle');
   const parts = raw.split('_');
+  // 퀴즈 빠른 정답 순위 (제출 시간순)
+  const qrows = sh('quiz').getDataRange().getValues().slice(1)
+    .filter(r=>String(r[2])===String((m.question&&JSON.parse(m.question).id)||''))
+    .sort((a,b)=>new Date(a[0])-new Date(b[0]))
+    .map(r=>Number(r[1]));
   return {ok:true, mode:parts[0]||'idle', closed:parts[1]!=='open',
     question: m.question ? JSON.parse(m.question) : null,
     teams: teams.map((t,i)=>({name:t, song:songs[i]||''})), votes,
-    voteCount: vrows.length};
+    voteCount: vrows.length, answerOrder: qrows,
+    highlightTeam: m.highlightTeam||''};
 }
 function vote(b){
   const m = stateMap();
@@ -181,6 +190,33 @@ function seedDemo(b){
   const vs=sh('votes'); if(vs.getLastRow()>1) vs.deleteRows(2, vs.getLastRow()-1);
   const qa=sh('quiz'); if(qa.getLastRow()>1) qa.deleteRows(2, qa.getLastRow()-1);
   return {ok:true, teams:teams, quizCount:demo.length};
+}
+function listQuestions(b){
+  if(String(b.pin)!==String(getPinValue())) return {ok:false,error:'auth'};
+  const qs=sh('questions');
+  if(qs.getLastRow()<=1) return {ok:true,questions:[]};
+  const rows=qs.getDataRange().getValues().slice(1);
+  return {ok:true, questions: rows.filter(r=>String(r[0])!=='id').map(r=>({
+    id:r[0], idx:r[1], type:r[2], text:String(r[3]), options:String(r[4]).split('|'),
+    answer:r[5], answerText:String(r[6]||r[5]),
+    published: rows.some(x=>x[0]===r[0] && String(x[6])==='published') || false
+  }))};
+}
+function askQuestion(b){
+  if(String(b.pin)!==String(getPinValue())) return {ok:false,error:'auth'};
+  const qs=sh('questions');
+  const rows=qs.getDataRange().getValues().slice(1);
+  const r=rows.find(x=>String(x[0])===String(b.qid));
+  if(!r) return {ok:false,error:'no question'};
+  const question={id:r[0], idx:r[1], type:r[2], text:r[3], options:String(r[4]).split('|'), answer:r[5], answerText:String(r[6]||r[5])};
+  setState('question', JSON.stringify(question));
+  setState('mode','quiz_open');
+  return {ok:true, question};
+}
+function highlightTeam(b){
+  if(String(b.pin)!==String(getPinValue())) return {ok:false,error:'auth'};
+  setState('highlightTeam', String(b.team||''));
+  return {ok:true, team:String(b.team||'')};
 }
 function setTeams(b){
   if(String(b.pin)!==String(getPinValue())) return {ok:false,error:'auth'};

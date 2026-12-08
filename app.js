@@ -161,15 +161,34 @@ async function adminMain(pin){
     <button class="btn ghost" id="backToVote">↩ 노래자랑 투표로 복귀</button>
     <button class="btn ghost" id="closeAll">⏸ 전체 마감</button>
     <div style="margin-top:14px;text-align:left">
-      <b style="color:var(--gold2)">관객 득표 (${st.voteCount||0}표)</b>
-      ${teams.map((t,i)=>`<div style="display:flex;justify-content:space-between;font-size:15px;margin:4px 0">
-        <span>${i+1}. ${esc(t.name)}</span><b>${(st.votes||[])[i]??0}</b></div>`).join('')}
+      <b style="color:var(--gold2)">팀 관리 — 팀 카드를 누르면 스크린에 크게 표시됩니다</b>
+      ${teams.map((t,i)=>`<div class="team" style="cursor:pointer" onclick="hl('${i}')">
+        <div class="no">${i+1}</div><div style="flex:1"><b>${esc(t.name)}</b><span>${esc(t.song||'')}</span></div>
+        <b style="color:var(--gold2)">${(st.votes||[])[i]??0}표</b></div>`).join('')}
+      <p class="note">현재 스크린 강조: ${st.highlightTeam||'없음'}</p>
+    </div>
+    <div style="margin-top:12px;text-align:left">
+      <b style="color:var(--gold2)">퀴즈 목록 — 누르면 바로 그 문제가 화면에 나갑니다</b>
+      <div id="qlist">불러오는 중…</div>
     </div>
     <p class="note">정답 공개·점수 입력은 스프레드시트(관리자 시트)에서: ${st.sheetNote||''}</p>
     <button class="btn ghost" id="logout">로그아웃</button>
   `);
   document.getElementById('openVote').onclick = async()=>{
     await post('setMode',{pin,mode:'vote',open:true}); adminMain(pin);
+  };
+  window.hl = async function(i){
+    await call('highlight',{pin, team: (st.teams[i]||{}).name||''});
+    adminMain(pin);
+  };
+  call('listQuestions',{pin}).then(r=>{
+    const el=document.getElementById('qlist');
+    if(!r.ok){ el.innerHTML='<span style="font-size:12px;color:#999">문제 목록을 불러올 수 없습니다</span>'; return; }
+    el.innerHTML = r.questions.map(q=>`<div class="team" style="cursor:pointer" onclick="ask('${q.id}')">
+      <div class="no">${q.idx}</div><div style="flex:1"><b>${esc(q.text)}</b><span>${q.type==='mc'?'객관식':'단답형'} ${q.published?'· 출제완료':''}</span></div></div>`).join('');
+  });
+  window.ask = async function(qid){
+    await call('askQuestion',{pin, qid}); adminMain(pin);
   };
   document.getElementById('openQuiz').onclick = async()=>{
     await post('nextQuestion',{pin}); adminMain(pin);
@@ -196,7 +215,7 @@ async function screen(kind){
   if(kind==='vote'){
     inner = `<h1 class="title" style="font-size:64px">🎤 노래자랑 투표</h1>
       <p class="sub" style="font-size:28px">${st.closed?'투표 마감 — 집계 중':'각 테이블 QR을 스캔하고 투표하세요!'}</p>
-      ${teams.map((t,i)=>`<div style="display:flex;justify-content:space-between;font-size:44px;font-weight:800;margin:14px 0">
+      ${teams.map((t,i)=>`<div style="display:flex;justify-content:space-between;font-size:44px;font-weight:800;margin:14px 0;${st.highlightTeam===t.name?'color:var(--gold2);border:2px solid var(--gold);border-radius:10px;padding:6px 14px':''}">
         <span>${i+1}. ${esc(t.name)}</span><b style="color:var(--gold2)">${(st.votes||[])[i]??0}</b></div>`).join('')}`;
   } else if(kind==='quiz'){
     const q = st.question;
@@ -204,8 +223,17 @@ async function screen(kind){
       <div style="font-size:44px;line-height:1.5;margin:20px 0">${esc(q.text)}</div>
       ${q.type==='mc' ? q.options.map((o,i)=>`<div style="font-size:32px;margin:10px 0">${i+1}. ${esc(o)}</div>`).join('')
         : `<div style="font-size:26px;color:var(--gold2)">답을 적어 제출해 주세요</div>`}
+      ${(st.answerOrder&&st.answerOrder.length)?`<div style="margin-top:18px;padding:10px;border:1px solid var(--gold);border-radius:8px">
+        <div style="font-size:22px;color:var(--gold2)">⚡ 빠른 정답 테이블 TOP ${Math.min(st.answerOrder.length,5)}</div>
+        <div style="font-size:26px;font-weight:800;margin-top:6px">${st.answerOrder.slice(0,5).map(t=>t+'번').join(' → ')}</div></div>`:''}
       ${q.closed?`<div style="font-size:36px;color:var(--gold2);margin-top:20px">정답: ${esc(q.answerText??'')}</div>`:''}`
       : `<h1 class="title" style="font-size:64px">❓ 퀴즈</h1><p class="sub" style="font-size:32px">문제를 기다리는 중…</p>`;
+  } else if(kind==='result'){
+    const st2 = st;
+    const ao = st2.answerOrder||[];
+    inner = `<h1 class="title" style="font-size:72px">🏆 최종 결과</h1>
+      ${teams.map((t,i)=>`<div style="display:flex;justify-content:space-between;font-size:40px;font-weight:800;margin:10px 0"><span>${i+1}. ${esc(t.name)}</span><b style="color:var(--gold2)">${(st2.votes||[])[i]??0}표</b></div>`).join('')}
+      ${ao.length?`<div style="margin-top:20px;font-size:28px;color:var(--gold2)">⚡ 빠른 정답 TOP: ${ao.slice(0,5).map(t=>t+'번').join(' → ')}</div>`:''}`;
   } else {
     inner = `<h1 class="title" style="font-size:72px">🏆 최종 결과</h1>`;
   }
