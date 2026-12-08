@@ -24,6 +24,7 @@ function doGet(e){
       case 'nextQuestion': return json(nextQuestion(body));
       case 'setTeams':     return json(setTeams(body));
       case 'seedDemo':     return json(seedDemo(body));
+      case 'version':      return json({ok:true, version:'v5-tablepw'});
       case 'tableLogin':   return json(tableLogin(body));
       case 'listTablePws': return json(listTablePws(body));
       default:             return json({ok:true, mode:'ready'});
