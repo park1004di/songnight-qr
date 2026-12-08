@@ -11,3 +11,6 @@ database-debug.log
 # 평문 비밀번호가 들어가는 산출물 (커밋 금지 — 로컬에서 make-seed.js 로 생성)
 docs/firebase-seed.json
 docs/table-passwords.txt
+
+# 평문 테이블 비밀번호 (커밋 금지)
+tools/table-pws.json

@@ -6,10 +6,11 @@
    완료 기준을 그대로 검증합니다.
 
      1) 시크릿(비로그인) 모드에서 14개 액션 전부 동작
-     2) 동시 40테이블 투표 → 40표 전부 기록, 중복 투표 전부 거부
-     3) 권한 규칙 — 틀린 비밀번호 / 무승인 쓰기 / 민감 경로 접근 거부
-     4) 상태 전환 후 읽기 지연 100회 측정 (평균 1초 미만, 최대 3초)
-     5) 빠른 정답 순위가 제출순과 정확히 일치
+     2) 관리자 동작 두 개 연속/동시 실행 → 겹쳐도 실패하지 않음 (PIN 오류 방지)
+     3) 동시 40테이블 투표 → 40표 전부 기록, 중복 투표 전부 거부
+     4) 권한 규칙 — 틀린 비밀번호 / 무승인 쓰기 / 민감 경로 접근 거부
+     5) 상태 전환 후 읽기 지연 100회 측정 (평균 1초 미만, 최대 3초)
+     6) 빠른 정답 순위가 제출순과 정확히 일치
 
    사용법:
      # 에뮬레이터 (권장)
@@ -135,7 +136,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const badVote = await api.call('vote', { table: 1, team: 0, pw: '0000' });
   check('틀린 테이블 비밀번호 투표 거부', badVote.ok === false, 'error=' + badVote.error);
 
-  const noAuthMode = await rawWrite('state/pub/mode', 'vote', 'PUT');
+  const noAuthMode = await rawWrite('state/pub/data/mode', 'vote', 'PUT');
   check('무승인 상태 쓰기 직접 시도 → 401/403', noAuthMode.status === 401 || noAuthMode.status === 403, 'HTTP ' + noAuthMode.status);
 
   const noAuthPin = await rawWrite('secrets/adminPin', { h: 'forged' }, 'PUT');
@@ -216,6 +217,44 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   check('quizAnswer', acts.quizAnswer.ok === true, 'error=' + acts.quizAnswer.error);
   const dupAnswer = await api.call('quizAnswer', { table: 1, qid: 'q3', answer: '체주팅바데', pw: seedPw['1'] });
   check('quizAnswer 중복 → 거부', dupAnswer.ok === false, 'error=' + dupAnswer.error);
+
+  /* ---------- 2-1. 관리자 동작 연속·동시 실행 ---------- */
+  section('2-1. 관리자 동작 연속·동시 실행 (겹쳐도 실패하지 않아야 함)');
+  const seq1 = await api.call('setMode', { pin: PIN, mode: 'vote', open: true });
+  const seq2 = await api.call('highlight', { pin: PIN, team: '연속팀' });
+  check('관리자 동작 두 개 연속 실행 (둘 다 성공)',
+    seq1.ok === true && seq2.ok === true,
+    `setMode=${seq1.ok ? 'ok' : seq1.error} / highlight=${seq2.ok ? 'ok' : seq2.error}`);
+
+  /* 관리자 스탬프는 "단회용 열쇠"라, 동작이 겹치면 서로를 지워서 한쪽이
+     'auth'(화면에는 PIN 오류로 보임)로 실패했다.
+     지금은 ① 같은 탭 안의 관리자 동작은 큐로 직렬화하고
+             ② 다른 기기와 겹치면 짧게(250ms·400ms) 기다렸다가 다시 시도한다. */
+  const sameTab = await Promise.all([
+    api.call('setMode', { pin: PIN, mode: 'quiz', open: true }),
+    api.call('highlight', { pin: PIN, team: '동시팀' }),
+    api.call('setTeams', { pin: PIN, teams: 'A팀|B팀|C팀', songs: '가요|가요|가요' })
+  ]);
+  check('관리자 동작 3개 동시 실행 (같은 탭) 전부 성공',
+    sameTab.every((r) => r.ok === true),
+    sameTab.map((r) => (r.ok ? 'ok' : r.error)).join(','));
+
+  /* 별도 클라이언트 = 서로 다른 기기(노트북 + 폰)로 보는 시나리오 */
+  const api2 = FBApi.create({ baseUrl: URL_, salt: SALT, apiKey: '', timeoutMs: 15000 });
+  const twoDevices = await Promise.all([
+    Promise.all([
+      api.call('setMode', { pin: PIN, mode: 'vote', open: true }),
+      api.call('highlight', { pin: PIN, team: '기기1팀' })
+    ]),
+    Promise.all([
+      api2.call('setTeams', { pin: PIN, teams: 'D팀|E팀|F팀', songs: '가요|가요|가요' }),
+      api2.call('highlight', { pin: PIN, team: '기기2팀' })
+    ])
+  ]);
+  const flatDevices = twoDevices.reduce((a, b) => a.concat(b), []);
+  check('관리자 동작 4개 동시 실행 (서로 다른 기기 2대) 전부 성공',
+    flatDevices.every((r) => r.ok === true),
+    flatDevices.map((r) => (r.ok ? 'ok' : r.error)).join(','));
 
   /* ---------- 3. 40테이블 동시 투표 ---------- */
   section('3. 40테이블 동시 투표');

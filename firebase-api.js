@@ -183,36 +183,106 @@
       return null;
     }
 
+    /* ---------- 모드 값 계약 ----------
+       Apps Script 과 동일하게 모드는 "<mode>_open" / "<mode>_closed" 한 문자열로 저장한다.
+       예) idle_closed · vote_open · quiz_open · transit_open · result_open
+       화면(관리자 3탭 UI) 은 getState 로 base 모드(idle·vote·quiz·transit·result) 와
+       closed 플래그를 받는다. */
+    function modeKey(mode, open) {
+      var base = String(mode || 'idle').replace(/_(open|closed)$/, '');
+      return base + (open ? '_open' : '_closed');
+    }
+
+    function parseMode(raw) {
+      var s = String(raw === undefined || raw === null ? '' : raw);
+      var m = /^([a-zA-Z]+)_(open|closed)$/.exec(s);
+      if (m) return { mode: m[1], closed: m[2] !== 'open', hasSuffix: true };
+      /* 접미사 없는 값(옛 시드 'vote' 등)은 base 모드로 보고 closed 필드를 따진다 */
+      return { mode: s || 'idle', closed: false, hasSuffix: false };
+    }
+
     /* ---------- 관리자 인증 ---------- */
 
-    /* 관리자 스탬프: state/pub/auth 에 해시를 남긴다.
-       상태 쓰기 규칙은 "이번 쓰기에 포함된 스탬프"만 인정하므로
-       스탬프를 먼저 만들고(쓰기 후 삭제), 상태 변경은
-       스탬프+데이터를 한 번의 원자 PATCH 로 보낸다. */
-    async function stampWrite(h) {
-      await rest('DELETE', P.stateAuth);
-      var r = await rest('PUT', P.stateAuth, { h: h, ts: { '.sv': 'timestamp' } });
-      return r;
-    }
-    async function stampClear() {
-      await rest('DELETE', P.stateAuth);
+    /* 관리자 스탬프는 "단회용 열쇠"다.
+       규칙상 auth 노드가 없을 때만 새로 만들 수 있기 때문에(!data.exists()),
+       관리자 동작이 겹치면 서로의 스탬프를 지워버려 한쪽이 'auth'
+       (= 화면에 "PIN 오류"로 보이는) 실패로 끝난다.
+       그래서 두 겹의 방어를 둔다.
+         ① 같은 브라우저 탭 안의 관리자 동작은 큐로 직렬화한다(겹치지 않게).
+         ② 다른 기기와 겹쳐 규칙에 막히면 짧게(250ms → 400ms) 기다렸다가
+            최대 3회까지 다시 시도한다. 끝까지 막히면 '남은 잔여 스탬프'
+            (네트워크가 끊겨 남은 것)로 보고 회수해서 마지막 1회 시도한다. */
+    var ADMIN_RETRY = { tries: 3, delayMs: 250, backoff: 1.6 };
+
+    function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+    /* 같은 탭에서 관리자 동작이 겹치지 않도록 직렬화한다.
+       (앞선 동작이 실패해도 뒤의 동작은 계속 진행한다) */
+    var adminQueue = Promise.resolve();
+    function enqueueAdmin(fn) {
+      var run = adminQueue.then(function () { return fn(); }, function () { return fn(); });
+      adminQueue = run.then(function () {}, function () {});
+      return run;
     }
 
     async function adminHash(pin) {
       return hashSecret(cfg, 'admin', pin);
     }
 
-    /* 관리자 쓰기: 스탬프(단회용) 생성 → 데이터 쓰기 → 스탬프 폐기.
-       스탬프는 직전 요청에서 만들어졌으므로 규칙 평가 시점에 항상 존재하고,
-       쓰기가 끝나면 즉시 지워 다른 클라이언트가 재사용할 수 없게 한다. */
-    async function adminWrite(pin, entries) {
+    /* 관리자 스탬프를 잡고 work(ctx) 를 실행한다.
+       work 안에서 관리자 읽기가 또 필요하면 같은 스탬프를 재사용한다
+       (중첩으로 스탬프를 만들면 규칙에 막힌다 — auth 노드는 1개뿐). */
+    async function adminSession(pin, work) {
       var h = await adminHash(pin);
+      var delay = ADMIN_RETRY.delayMs;
+      var last = null;
+
+      for (var attempt = 1; attempt <= ADMIN_RETRY.tries; attempt++) {
+        var stamp = await rest('PUT', P.stateAuth, { h: h, at: { '.sv': 'timestamp' } });
+        if (stamp.ok) {
+          var ctx = { h: h, ts: stamp.data && stamp.data.at };
+          var r = null;
+          try {
+            r = await work(ctx);
+          } finally {
+            await rest('DELETE', P.stateAuth);   /* 단회용 — 쓰자마자 폐기 */
+          }
+          /* 쓰기가 거부됐거나 응답이 유실됐으면 짧게 쉬고 다시 시도한다
+             (거부 이유 = 다른 동작이 스탬프를 지운 경우) */
+          if (r && (r.denied || r.network) && attempt < ADMIN_RETRY.tries) {
+            await sleep(delay);
+            delay = Math.round(delay * ADMIN_RETRY.backoff);
+            continue;
+          }
+          return r;
+        }
+
+        /* 스탬프를 못 만들었다 = 이미 스탬프가 있다 = 다른 기기의 관리자 동작과 겹친 것.
+           (같은 탭 안의 동작은 큐로 직렬화되어 여기까지 오지 않는다) */
+        last = stamp;
+        if (attempt < ADMIN_RETRY.tries) {
+          await sleep(delay);
+          delay = Math.round(delay * ADMIN_RETRY.backoff);
+        }
+      }
+
+      /* 끝까지 막혔으면 '남은 잔여 스탬프'로 보고 회수해서 마지막 1회 시도한다.
+         (네트워크가 끊겨 스탬프가 남은 경우를 복구하는 것이 목적) */
       await rest('DELETE', P.stateAuth);
-      var stamp = await rest('PUT', P.stateAuth, { h: h, ts: { '.sv': 'timestamp' } });
-      if (!stamp.ok) return stamp;
-      var r = await patchRoot(patchBody(entries));
-      await rest('DELETE', P.stateAuth);
-      return r;
+      var stamp2 = await rest('PUT', P.stateAuth, { h: h, at: { '.sv': 'timestamp' } });
+      if (stamp2.ok) {
+        try {
+          return await work({ h: h, ts: stamp2.data && stamp2.data.at });
+        } finally {
+          await rest('DELETE', P.stateAuth);
+        }
+      }
+      return last;
+    }
+
+    /* 관리자 동작 진입점 — 같은 탭에서는 직렬화, 겹침 실패는 짧게 재시도 */
+    function runAdmin(pin, work) {
+      return enqueueAdmin(function () { return adminSession(pin, work); });
     }
 
     /* 공개 상태를 1회 읽는다 (투표/퀴즈 사전 확인용) */
@@ -224,16 +294,13 @@
 
     /* 정답은 관리자만 읽을 수 있는 경로(qanswers)에 있다.
        퀴즈를 마감할 때만 공개 상태(revealed)에 복사해 스크린에 띄운다.
-       마감 전에는 참가자에게 정답이 노출되지 않는다. */
-    async function readAnswerWithStamp(pin) {
-      var h = await adminHash(pin);
-      await rest('DELETE', P.stateAuth);
-      var stamp = await rest('PUT', P.stateAuth, { h: h, ts: { '.sv': 'timestamp' } });
-      if (!stamp.ok) return null;
+       마감 전에는 참가자에게 정답이 노출되지 않는다.
+       호출 시점에 살아있는 관리자 스탬프가 있어야 읽기가 허용된다. */
+    async function readAnswerWithStamp() {
       var pub = await readPubState();
       var qid = pub && pub.question ? String(pub.question.id) : '';
-      var ans = qid ? await rest('GET', P.qanswers + '/' + qid) : { ok: false };
-      await rest('DELETE', P.stateAuth);
+      if (!qid) return null;
+      var ans = await rest('GET', P.qanswers + '/' + qid);
       if (!ans.ok || !ans.data) return null;
       return {
         answer: ans.data.answer !== undefined ? ans.data.answer : null,
@@ -257,6 +324,9 @@
         if (!res[0].ok) return { ok: false, error: res[0].network ? res[0].error : 'server' };
 
         var teams = Array.isArray(pub.teams) ? pub.teams : [];
+        /* 저장값 "<mode>_open"/"<mode>_closed" → 화면용 base 모드 + closed 플래그 */
+        var pm = parseMode(pub.mode);
+        var closedFlag = pm.hasSuffix ? pm.closed : !!pub.closed;
         var counts = teams.map(function () { return 0; });
         var voteCount = 0;
         Object.keys(votesRaw).forEach(function (k) {
@@ -276,7 +346,9 @@
             type: pub.question.type,
             text: pub.question.text,
             options: Array.isArray(pub.question.options) ? pub.question.options : [],
-            closed: !!pub.closed,
+            closed: closedFlag,
+            /* 정답은 퀴즈를 마감할 때만 공개 상태(revealed)로 복사된다.
+               마감 전에는 참가자에게 정답이 노출되지 않는다. */
             answer: (pub.revealed && pub.revealed.answer !== undefined) ? pub.revealed.answer : null,
             answerText: (pub.revealed && pub.revealed.answerText) ? pub.revealed.answerText : ''
           };
@@ -300,8 +372,8 @@
 
         return {
           ok: true,
-          mode: pub.mode || 'idle',
-          closed: !!pub.closed,
+          mode: pm.mode,
+          closed: closedFlag,
           question: q,
           teams: teams,
           votes: counts,
@@ -321,11 +393,11 @@
         var pw = data.pw || storedTablePw(table);
         if (!pw) return { ok: false, error: 'auth' };
 
-        /* 사전 확인 1: 투표가 열려 있는가 */
+        /* 사전 확인 1: 투표가 열려 있는가 (저장값 vote_open / vote_closed) */
         var pub = await readPubState();
         if (!pub) return { ok: false, error: 'server' };
-        if (String(pub.mode || 'idle') !== 'vote') return { ok: false, error: 'closed' };
-        if (pub.closed === true) return { ok: false, error: 'closed' };
+        var pm = parseMode(pub.mode);
+        if (pm.mode !== 'vote' || pm.closed || pub.closed === true) return { ok: false, error: 'closed' };
 
         /* 사전 확인 2: 이미 투표했는가 */
         var exist = await rest('GET', P.votes + '/' + table);
@@ -365,11 +437,11 @@
         var pw = data.pw || storedTablePw(table);
         if (!pw) return { ok: false, error: 'auth' };
 
-        /* 사전 확인 1: 퀴즈가 열려 있고 지금 출제된 문제인가 */
+        /* 사전 확인 1: 퀴즈가 열려 있고 지금 출제된 문제인가 (저장값 quiz_open / quiz_closed) */
         var pub = await readPubState();
         if (!pub) return { ok: false, error: 'server' };
-        if (String(pub.mode || 'idle') !== 'quiz') return { ok: false, error: 'closed' };
-        if (pub.closed === true) return { ok: false, error: 'closed' };
+        var pm = parseMode(pub.mode);
+        if (pm.mode !== 'quiz' || pm.closed || pub.closed === true) return { ok: false, error: 'closed' };
         var curQ = pub.question || null;
         if (!curQ || String(curQ.id) !== String(data.qid)) return { ok: false, error: 'stale question' };
 
@@ -411,35 +483,38 @@
       async adminLogin(data) {
         var pin = String(data.pin || '');
         if (!pin) return { ok: false, error: 'auth' };
-        var h = await adminHash(pin);
-        var r = await stampWrite(h);
-        if (r.ok) {
-          await stampClear();
+        var r = await runAdmin(pin, async function () { return { ok: true }; });
+        if (r && r.ok) {
           session.pin = pin;
-          session.h = h;
+          session.h = await adminHash(pin);
           return { ok: true };
         }
-        return { ok: false, error: r.network ? (r.error || 'network') : 'auth' };
+        return { ok: false, error: (r && r.network) ? (r.error || 'network') : 'auth' };
       },
 
-      /* 모드 전환 (모드/마감 플래그 동시 갱신) */
+      /* 모드 전환 (모드/마감 플래그 동시 갱신)
+         저장값은 Apps Script 과 같은 "<mode>_open" / "<mode>_closed".
+         transit(준비영상) · result(최종 결과) 도 같은 방식으로 저장된다. */
       async setMode(data) {
         var pin = data.pin || session.pin;
         if (!pin) return { ok: false, error: 'auth' };
         var open = (data.open === true || data.open === 'true' || data.open === 1 || data.open === '1');
-        var mode = String(data.mode || 'idle');
-        var entries = [
-          { path: P.statePub + '/mode', value: mode },
-          { path: P.statePub + '/closed', value: !open }
-        ];
-        /* 퀴즈를 마감하면 정답을 공개한다 (스크린이 "정답: ..." 을 띄운다) */
-        if (!open && mode === 'quiz') {
-          var revealed = await readAnswerWithStamp(pin);
-          if (revealed) entries.push({ path: P.statePub + '/revealed', value: revealed });
-        }
-        var r = await adminWrite(pin, entries);
-        if (r.ok) return { ok: true, mode: mode + (open ? '_open' : '_closed') };
-        return { ok: false, error: r.network ? (r.error || 'network') : 'auth' };
+        var mode = String(data.mode || 'idle').replace(/_(open|closed)$/, '');
+        var key = modeKey(mode, open);
+        var r = await runAdmin(pin, async function () {
+          var entries = [
+            { path: P.statePub + '/mode', value: key },
+            { path: P.statePub + '/closed', value: !open }
+          ];
+          /* 퀴즈를 마감하면 정답을 공개한다 (스크린이 "정답: ..." 을 띄운다) */
+          if (!open && mode === 'quiz') {
+            var revealed = await readAnswerWithStamp();
+            if (revealed) entries.push({ path: P.statePub + '/revealed', value: revealed });
+          }
+          return await patchRoot(patchBody(entries));
+        });
+        if (r.ok) return { ok: true, mode: key };
+        return { ok: false, error: (r && r.network) ? (r.error || 'network') : 'auth' };
       },
 
       /* 다음 문제 출제 */
@@ -458,14 +533,16 @@
         var q = list[seq];
         if (!q) return { ok: false, error: 'no more questions' };
 
-        var r = await adminWrite(pin, [
-          { path: P.statePub + '/question', value: { id: q.id, idx: q.idx, type: q.type, text: q.text, options: q.options || [] } },
-          { path: P.statePub + '/mode', value: 'quiz' },
-          { path: P.statePub + '/closed', value: false },
-          { path: P.statePub + '/revealed', value: null },
-          { path: P.statePub + '/qSeq', value: seq + 1 }
-        ]);
-        if (!r.ok) return { ok: false, error: 'auth' };
+        var r = await runAdmin(pin, function () {
+          return patchRoot(patchBody([
+            { path: P.statePub + '/question', value: { id: q.id, idx: q.idx, type: q.type, text: q.text, options: q.options || [] } },
+            { path: P.statePub + '/mode', value: 'quiz_open' },
+            { path: P.statePub + '/closed', value: false },
+            { path: P.statePub + '/revealed', value: null },
+            { path: P.statePub + '/qSeq', value: seq + 1 }
+          ]));
+        });
+        if (!r || !r.ok) return { ok: false, error: (r && r.network) ? (r.error || 'network') : 'auth' };
         return { ok: true, question: q };
       },
 
@@ -478,13 +555,16 @@
         if (!res.ok || !res.data) return { ok: false, error: 'no question' };
         var q = res.data;
         q.id = q.id || qid;
-        var r = await adminWrite(pin, [
-          { path: P.statePub + '/question', value: { id: q.id, idx: q.idx, type: q.type, text: q.text, options: q.options || [] } },
-          { path: P.statePub + '/mode', value: 'quiz' },
+        var r = await runAdmin(pin, function () {
+          return patchRoot(patchBody([
+            { path: P.statePub + '/question', value: { id: q.id, idx: q.idx, type: q.type, text: q.text, options: q.options || [] } },
+{ path: P.statePub + '/mode', value: 'quiz_open' },
           { path: P.statePub + '/closed', value: false },
           { path: P.statePub + '/revealed', value: null }
-        ]);
-        if (!r.ok) return { ok: false, error: 'auth' };
+
+          ]));
+        });
+        if (!r || !r.ok) return { ok: false, error: (r && r.network) ? (r.error || 'network') : 'auth' };
         return { ok: true, question: q };
       },
 
@@ -500,11 +580,8 @@
         }).sort(function (a, b) { return Number(a.idx) - Number(b.idx); });
 
         if (pin) {
-          var h = await adminHash(pin);
-          await stampWrite(h);
-          var ans = await rest('GET', P.qanswers);
-          await stampClear();
-          if (ans.ok && ans.data) {
+          var ans = await runAdmin(pin, function () { return rest('GET', P.qanswers); });
+          if (ans && ans.ok && ans.data) {
             list.forEach(function (q) {
               var a = ans.data[q.id];
               if (a) { q.answer = a.answer; q.answerText = a.answerText; }
@@ -518,11 +595,8 @@
       async listTablePws(data) {
         var pin = data.pin || session.pin;
         if (!pin) return { ok: false, error: 'auth' };
-        var h = await adminHash(pin);
-        await stampWrite(h);
-        var res = await rest('GET', P.secrets + '/tablePws');
-        await stampClear();
-        if (!res.ok) return { ok: false, error: res.denied ? 'auth' : 'server' };
+        var res = await runAdmin(pin, function () { return rest('GET', P.secrets + '/tablePws'); });
+        if (!res || !res.ok) return { ok: false, error: (res && res.denied) ? 'auth' : 'server' };
         var pws = Object.keys(res.data || {}).map(function (k) {
           var node = res.data[k];
           if (!node || typeof node !== 'object') return null;   /* 배열 빈 슬롯 제외 */
@@ -535,7 +609,7 @@
       async tableLogin(data) {
         var table = String(data.table);
         var pw = String(data.pw || '');
-        if (!pw) return { ok: false, error: 'invalid' };
+        if (!pw) return { ok: false, error: 'auth' };
         var h = await hashSecret(cfg, 'tbl:' + table, pw);
         await rest('DELETE', P.proof + '/' + table);
         var r = await rest('PUT', P.proof + '/' + table, { h: h, ts: { '.sv': 'timestamp' } });
@@ -543,17 +617,19 @@
           await rest('DELETE', P.proof + '/' + table);
           return { ok: true };
         }
-        return { ok: false, error: r.network ? (r.error || 'network') : 'invalid' };
+        return { ok: false, error: r.network ? (r.error || 'network') : 'auth' };
       },
 
       /* 팀 강조 */
       async highlight(data) {
         var pin = data.pin || session.pin;
         if (!pin) return { ok: false, error: 'auth' };
-        var r = await adminWrite(pin, [
-          { path: P.statePub + '/highlightTeam', value: String(data.team || '') }
-        ]);
-        if (!r.ok) return { ok: false, error: 'auth' };
+        var r = await runAdmin(pin, function () {
+          return patchRoot(patchBody([
+            { path: P.statePub + '/highlightTeam', value: String(data.team || '') }
+          ]));
+        });
+        if (!r || !r.ok) return { ok: false, error: (r && r.network) ? (r.error || 'network') : 'auth' };
         return { ok: true, team: String(data.team || '') };
       },
 
@@ -570,8 +646,10 @@
         var teams = names.map(function (n, i) {
           return { name: String(n), song: String(songs[i] || '') };
         });
-        var r = await adminWrite(pin, [{ path: P.statePub + '/teams', value: teams }]);
-        if (!r.ok) return { ok: false, error: 'auth' };
+        var r = await runAdmin(pin, function () {
+          return patchRoot(patchBody([{ path: P.statePub + '/teams', value: teams }]));
+        });
+        if (!r || !r.ok) return { ok: false, error: (r && r.network) ? (r.error || 'network') : 'auth' };
         return { ok: true };
       },
 
@@ -597,40 +675,36 @@
           ['q7', 7, 'mc', '한인회 송년회가 열리는 호텔 이름은?', ['세던나', '롯데호텔', '챠트리움', '인야호텔'], 1, '롯데호텔 양곤 크리스탈볼룸입니다!']
         ];
 
-        var h = await adminHash(pin);
-        await rest('DELETE', P.stateAuth);
-        var stamp = await rest('PUT', P.stateAuth, { h: h, ts: { '.sv': 'timestamp' } });
-        if (!stamp.ok) return { ok: false, error: 'auth' };
-
-        var entries = [
-        { path: P.statePub + '/teams', value: demoTeams },
-        { path: P.statePub + '/mode', value: 'idle' },
-        { path: P.statePub + '/closed', value: true },
-        { path: P.statePub + '/question', value: null },
-        { path: P.statePub + '/revealed', value: null },
-        { path: P.statePub + '/highlightTeam', value: '' },
-        { path: P.statePub + '/qSeq', value: 0 }];
-        demoQ.forEach(function (q) {
-          entries.push({ path: P.questions + '/' + q[0], value: { id: q[0], idx: q[1], type: q[2], text: q[3], options: q[4] } });
-          entries.push({ path: P.qanswers + '/' + q[0], value: { answer: q[5], answerText: q[6] } });
-        });
-
-        /* 투표/답 초기화 — 존재하는 경로만 null 로 지운다 */
-        var [votesRaw, ansRaw] = await Promise.all([rest('GET', P.votes), rest('GET', P.quizans)]);
-        if (votesRaw.ok && votesRaw.data) {
-          Object.keys(votesRaw.data).forEach(function (k) { entries.push({ path: P.votes + '/' + k, value: null }); });
-        }
-        if (ansRaw.ok && ansRaw.data) {
-          Object.keys(ansRaw.data).forEach(function (qid) {
-            Object.keys(ansRaw.data[qid] || {}).forEach(function (k) {
-              entries.push({ path: P.quizans + '/' + qid + '/' + k, value: null });
-            });
+        var r = await runAdmin(pin, async function () {
+          var entries = [
+            { path: P.statePub + '/teams', value: demoTeams },
+            { path: P.statePub + '/mode', value: 'idle_closed' },
+            { path: P.statePub + '/closed', value: true },
+            { path: P.statePub + '/question', value: null },
+            { path: P.statePub + '/revealed', value: null },
+            { path: P.statePub + '/highlightTeam', value: '' },
+            { path: P.statePub + '/qSeq', value: 0 }];
+          demoQ.forEach(function (q) {
+            entries.push({ path: P.questions + '/' + q[0], value: { id: q[0], idx: q[1], type: q[2], text: q[3], options: q[4] } });
+            entries.push({ path: P.qanswers + '/' + q[0], value: { answer: q[5], answerText: q[6] } });
           });
-        }
 
-        var r = await patchRoot(patchBody(entries));
-        await rest('DELETE', P.stateAuth);
-        if (!r.ok) return { ok: false, error: 'auth' };
+          /* 투표/답 초기화 — 존재하는 경로만 null 로 지운다 */
+          var [votesRaw, ansRaw] = await Promise.all([rest('GET', P.votes), rest('GET', P.quizans)]);
+          if (votesRaw.ok && votesRaw.data) {
+            Object.keys(votesRaw.data).forEach(function (k) { entries.push({ path: P.votes + '/' + k, value: null }); });
+          }
+          if (ansRaw.ok && ansRaw.data) {
+            Object.keys(ansRaw.data).forEach(function (qid) {
+              Object.keys(ansRaw.data[qid] || {}).forEach(function (k) {
+                entries.push({ path: P.quizans + '/' + qid + '/' + k, value: null });
+              });
+            });
+          }
+
+          return await patchRoot(patchBody(entries));
+        });
+        if (!r || !r.ok) return { ok: false, error: (r && r.network) ? (r.error || 'network') : 'auth' };
         return { ok: true, quizCount: demoQ.length };
       },
 
