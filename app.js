@@ -168,7 +168,7 @@ function adminGate(){
 async function adminMain(pin){
   const st = await call('getState',{pin});
   if(!st.ok){
-    card('⚠️ 연결 실패 또는 PIN 오류<p class="err"></p><button class="btn" onclick="sessionStorage.removeItem(ADMIN_KEY);location.href='?admin=1'">PIN 다시 입력</button>');
+    card('⚠️ 연결 실패 또는 PIN 오류<br/><button class="btn" onclick="sessionStorage.removeItem(ADMIN_KEY);location.href=&quot;?admin=1&quot;">PIN 다시 입력</button>');
     return;
   }
   const teams = st.teams||[];
@@ -220,8 +220,8 @@ async function adminMain(pin){
       });
   };
   loadQ();
-  window.ask = async function(qid, btn){
-    const btn = event && event.currentTarget;
+  window.ask = async function(qid, btnEl){
+    const btn = btnEl;
     if(btn){ btn.style.opacity='0.5'; btn.innerHTML='<div class="no">⏳</div><div style="flex:1"><b>출제 중…</b></div>'; }
     const r = await call('askQuestion',{pin, qid});
     if(r.ok){
