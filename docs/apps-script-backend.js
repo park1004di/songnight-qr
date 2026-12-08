@@ -126,6 +126,8 @@ function setMode(b){
 }
 function nextQuestion(b){
   if(String(b.pin)!==String(getPinValue())) return {ok:false,error:'auth'};
+  const m0 = stateMap();
+  if(m0.mode==='vote') setState('returnMode','vote'); // 노래자랑 중이었다면 기억
   const qs = sh('questions');
   if(qs.getLastRow()<=1){ qs.appendRow(['id','idx','type','text','options','answer','answerText']); }
   const rows = qs.getDataRange().getValues().slice(1);
@@ -135,7 +137,7 @@ function nextQuestion(b){
     options:String(q[4]).split('|'), answer:q[5], answerText:String(q[6]||q[5])};
   setState('question', JSON.stringify(question));
   setState('mode','quiz'); setState('closed','false');
-  return {ok:true, question};
+  return {ok:true, question, returnMode: stateMap().returnMode||''};
 }
 function seedDemo(b){
   if(String(b.pin)!==String(getPinValue())) return {ok:false,error:'auth'};

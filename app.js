@@ -159,9 +159,11 @@ async function adminMain(pin){
   document.querySelector('.card')?.classList.add('fullscreen');
   card(`
     <h1 class="title">관리자</h1>
-    <p class="sub">현재 모드: <b id="mode">${st.mode==='vote'?'노래자랑 투표':st.mode==='quiz'?'퀴즈':'대기'}</b></p>
-    <button class="btn" id="openVote">🎤 노래자랑 투표 열기</button>
-    <button class="btn ghost" id="openQuiz">❓ 퀴즈 다음 문제 출제</button>
+    <p class="sub">현재: <b id="mode">${st.mode==='vote'?(st.closed?'노래자랑 집계중':'🎤 노래자랑 투표 진행중'):st.mode==='quiz'?(st.closed?'✔ 퀴즈 정답 공개중':'❓ 퀴즈 진행중 ('+(st.question?st.question.idx+'번':'')+')'):'대기'}</b></p>
+    <button class="btn" id="openVote">🎤 노래자랑 투표 열기 (바로 진행)</button>
+    <button class="btn ghost" id="openQuiz">❓ 퀴즈 출제 (다음 문제)</button>
+    <button class="btn ghost" id="revealAnswer">✔ 정답 공개 · 답 마감</button>
+    <button class="btn ghost" id="backToVote">↩ 노래자랑 투표로 복귀</button>
     <button class="btn ghost" id="closeAll">⏸ 전체 마감</button>
     <div style="margin-top:14px;text-align:left">
       <b style="color:var(--gold2)">관객 득표 (${st.voteCount||0}표)</b>
@@ -176,6 +178,12 @@ async function adminMain(pin){
   };
   document.getElementById('openQuiz').onclick = async()=>{
     await post('nextQuestion',{pin}); adminMain(pin);
+  };
+  document.getElementById('revealAnswer').onclick = async()=>{
+    await post('setMode',{pin,mode:'quiz',open:false}); adminMain(pin);
+  };
+  document.getElementById('backToVote').onclick = async()=>{
+    await post('setMode',{pin,mode:'vote',open:true}); adminMain(pin);
   };
   document.getElementById('closeAll').onclick = async()=>{
     await post('setMode',{pin,mode:'idle',open:false}); adminMain(pin);
