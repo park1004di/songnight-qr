@@ -12,24 +12,30 @@ function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&l
 function card(inner){
   $app.innerHTML = `<div class="card"><div class="inner">${inner}</div></div>`;
 }
-function post(action, data){
-  return fetch(API_URL, {method:'POST', mode:'no-cors',
-    headers:{'Content-Type':'text/plain'},
-    body:JSON.stringify({action, ...data})
-  }).then(()=>({ok:true})).catch(()=>({ok:false,error:'network'}));
-}
+/* 서버 호출은 전부 GET 한 가지로 보낸다.
+   Apps Script 웹앱은 POST 본문을 읽지 않으므로(인수인계서 "POST 금지") POST를 쓰면
+   요청 내용이 버려지고 기본 응답 {ok:true}만 돌아온다.
+   - 값은 평평한 쿼리 파라미터로 보낸다: 서버가 table/team/qid/answer/pin/mode/open/q를
+     쿼리에서 읽어 d를 덮어쓰기 때문(빠뜨리면 undefined로 덮인다).
+   - 같은 값을 d(JSON)에도 넣는다: pw처럼 쿼리 목록에 없는 값은 d에서만 읽힌다.
+   형태: call(action, params) -> Promise<JSON>. 실패 시 {ok:false, error:'network'|'timeout'}. */
 async function call(action, data){
+  const params = Object.assign({}, data||{});
+  const u = new URL(API_URL);
+  u.searchParams.set('action', action);
+  for(const [k,v] of Object.entries(params)){
+    if(v!==undefined && v!==null) u.searchParams.set(k, String(v));
+  }
+  if(Object.keys(params).length) u.searchParams.set('d', JSON.stringify(params));
   const ctrl = new AbortController();
   const timer = setTimeout(()=>ctrl.abort(), 20000);
   try{
-    const r = await fetch(API_URL, {method:'POST', signal:ctrl.signal,
-      headers:{'Content-Type':'text/plain'},
-      body:JSON.stringify({action, ...data})});
+    const r = await fetch(u.toString(), {method:'GET', signal:ctrl.signal, cache:'no-store'});
     clearTimeout(timer);
     return await r.json();
   }catch(e){
     clearTimeout(timer);
-    return {ok:false, error:'network'};
+    return {ok:false, error: e && e.name==='AbortError' ? 'timeout' : 'network'};
   }
 }
 
@@ -48,6 +54,14 @@ function tableGate(tableNo){
   const go = async()=>{
     const pw = document.getElementById('tpw').value.trim();
     if(pw.length!==4){ document.getElementById('terr').textContent='4자리 비밀번호를 입력해 주세요'; return; }
+    const btn=document.getElementById('tgo'); btn.disabled=true;
+    const r = await call('tableLogin',{table:tableNo, pw});
+    btn.disabled=false;
+    if(!r.ok){
+      document.getElementById('terr').textContent =
+        (r.error==='network'||r.error==='timeout') ? '연결이 지연되고 있습니다. 다시 눌러 주세요' : '비밀번호가 맞지 않습니다';
+      return;
+    }
     sessionStorage.setItem('sn_tpw_'+tableNo, pw);
     attendee(tableNo);
   };
@@ -76,6 +90,11 @@ async function attendeeBody(tableNo){
   await renderGuestBody(body, tableNo);
 }
 
+function guestFail(r){
+  const m = {closed:'⏰ 이미 마감되었습니다', 'already voted':'이미 투표하셨습니다', already:'이미 제출하셨습니다',
+             'stale question':'문제가 바뀌었습니다. 잠시 후 새 문제가 표시됩니다'}[r.error];
+  return m || '⚠️ 전송 실패 — 잠시 후 다시 시도하거나 운영진에게 문의해 주세요';
+}
 async function renderGuestBody(body, tableNo){
   const st = await call('getState');
   if(st.mode==='vote'){
@@ -92,10 +111,10 @@ async function renderGuestBody(body, tableNo){
     document.getElementById('send').onclick=async()=>{
       if(sel==null){ document.getElementById('err').textContent='팀을 선택해 주세요'; return; }
       document.getElementById('send').disabled=true;
-      const r = await post('vote',{table:tableNo,team:sel});
+      const r = await call('vote',{table:tableNo,team:sel,pw:sessionStorage.getItem('sn_tpw_'+tableNo)||''});
       body.innerHTML = r.ok
         ? `<div class="done">🗳 투표 완료!<br>${esc(teams[sel].name)} 에 투표하셨습니다</div>`
-        : '⚠️ 전송 실패 — 와이파이를 확인하거나 운영진에게 문의해 주세요';
+        : guestFail(r);
     };
   } else if(st.mode==='quiz'){
     const q = st.question;
@@ -115,10 +134,10 @@ async function renderGuestBody(body, tableNo){
       if(q.type==='mc' && sel==null){ document.getElementById('err').textContent='보기를 선택해 주세요'; return; }
       if(q.type!=='mc') text = (document.getElementById('ta').value||'').trim();
       document.getElementById('send').disabled=true;
-      const r = await post('quizAnswer',{table:tableNo,qid:q.id,answer:q.type==='mc'?sel:text});
+      const r = await call('quizAnswer',{table:tableNo,qid:q.id,answer:q.type==='mc'?sel:text,pw:sessionStorage.getItem('sn_tpw_'+tableNo)||''});
       body.innerHTML = r.ok
         ? `<div class="done">✅ 제출 완료!<br>정답 공개를 기다려 주세요</div>`
-        : '⚠️ 전송 실패 — 운영진에게 문의해 주세요';
+        : guestFail(r);
     };
   } else {
     body.innerHTML = '⏳ 운영진이 준비 중입니다.<br>조금만 기다려 주세요';
@@ -165,6 +184,11 @@ function adminGate(){
   };
 }
 
+async function adminAct(action, params){
+  const r = await call(action, params);
+  if(!r.ok) alert('처리 실패: '+({auth:'PIN이 맞지 않습니다', network:'서버 연결 실패', timeout:'서버 응답 지연', 'no questions':'등록된 문제가 없습니다', 'no more questions':'남은 문제가 없습니다'}[r.error]||r.error||'알 수 없는 오류'));
+  return r;
+}
 async function adminMain(pin){
   const st = await call('getState',{pin});
   if(!st.ok){
@@ -196,7 +220,7 @@ async function adminMain(pin){
     <button class="btn ghost" id="logout">로그아웃</button>
   `);
   document.getElementById('openVote').onclick = async()=>{
-    await post('setMode',{pin,mode:'vote',open:true}); adminMain(pin);
+    await adminAct('setMode',{pin,mode:'vote',open:true}); adminMain(pin);
   };
   window.hl = async function(i){
     await call('highlight',{pin, team: (st.teams[i]||{}).name||''});
@@ -238,16 +262,16 @@ async function adminMain(pin){
     }
   };
   document.getElementById('openQuiz').onclick = async()=>{
-    await post('nextQuestion',{pin}); adminMain(pin);
+    await adminAct('nextQuestion',{pin}); adminMain(pin);
   };
   document.getElementById('revealAnswer').onclick = async()=>{
-    await post('setMode',{pin,mode:'quiz',open:false}); adminMain(pin);
+    await adminAct('setMode',{pin,mode:'quiz',open:false}); adminMain(pin);
   };
   document.getElementById('backToVote').onclick = async()=>{
-    await post('setMode',{pin,mode:'vote',open:true}); adminMain(pin);
+    await adminAct('setMode',{pin,mode:'vote',open:true}); adminMain(pin);
   };
   document.getElementById('closeAll').onclick = async()=>{
-    await post('setMode',{pin,mode:'idle',open:false}); adminMain(pin);
+    await adminAct('setMode',{pin,mode:'idle',open:false}); adminMain(pin);
   };
   document.getElementById('logout').onclick = ()=>{
     sessionStorage.removeItem(ADMIN_KEY); location.href='?admin=1';
