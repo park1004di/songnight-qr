@@ -19,10 +19,18 @@ function post(action, data){
   }).then(()=>({ok:true})).catch(()=>({ok:false,error:'network'}));
 }
 async function call(action, data){
-  const r = await fetch(API_URL, {method:'POST',
-    headers:{'Content-Type':'text/plain'},
-    body:JSON.stringify({action, ...data})});
-  return r.json();
+  const ctrl = new AbortController();
+  const timer = setTimeout(()=>ctrl.abort(), 20000);
+  try{
+    const r = await fetch(API_URL, {method:'POST', signal:ctrl.signal,
+      headers:{'Content-Type':'text/plain'},
+      body:JSON.stringify({action, ...data})});
+    clearTimeout(timer);
+    return await r.json();
+  }catch(e){
+    clearTimeout(timer);
+    return {ok:false, error:'network'};
+  }
 }
 
 /* ---------- 참석자 ---------- */
@@ -181,12 +189,24 @@ async function adminMain(pin){
     await call('highlight',{pin, team: (st.teams[i]||{}).name||''});
     adminMain(pin);
   };
-  call('listQuestions',{pin}).then(r=>{
+  const loadQ = () => {
     const el=document.getElementById('qlist');
-    if(!r.ok){ el.innerHTML='<span style="font-size:12px;color:#999">문제 목록을 불러올 수 없습니다</span>'; return; }
-    el.innerHTML = r.questions.map(q=>`<div class="team" style="cursor:pointer" onclick="ask('${q.id}')">
-      <div class="no">${q.idx}</div><div style="flex:1"><b>${esc(q.text)}</b><span>${q.type==='mc'?'객관식':'단답형'} ${q.published?'· 출제완료':''}</span></div></div>`).join('');
-  });
+    if(!el) return;
+    el.innerHTML='불러오는 중…';
+    const ctrl = new AbortController();
+    const timer = setTimeout(()=>ctrl.abort(), 15000);
+    fetch(API_URL+'?action=listQuestions&pin='+encodeURIComponent(pin), {signal:ctrl.signal})
+      .then(r=>r.json()).then(r=>{
+        clearTimeout(timer);
+        if(!r.ok || !r.questions){ el.innerHTML='<span style="font-size:13px;color:#ff9a9a">목록 로드 실패 — <a href="#" onclick="location.reload()" style="color:var(--gold2)">새로고침</a></span>'; return; }
+        el.innerHTML = r.questions.map(q=>`<div class="team" style="cursor:pointer" onclick="ask('${q.id}')">
+          <div class="no">${q.idx}</div><div style="flex:1"><b>${esc(q.text)}</b><span>${q.type==='mc'?'객관식':'단답형'}</span></div></div>`).join('');
+      }).catch(e=>{
+        clearTimeout(timer);
+        el.innerHTML='<span style="font-size:13px;color:#ff9a9a">연결 지연 — <a href="#" onclick="location.reload()" style="color:var(--gold2)">다시 시도</a></span>';
+      });
+  };
+  loadQ();
   window.ask = async function(qid){
     await call('askQuestion',{pin, qid}); adminMain(pin);
   };
