@@ -43,6 +43,7 @@ function sh(name){
   return s;
 }
 function ensureSheets(){
+  initStateProps();
   genTablePws();
   const v = sh('votes');   if(v.getLastRow()===0) v.appendRow(['timestamp','table','team']);
   const q = sh('quiz');    if(q.getLastRow()===0) q.appendRow(['timestamp','table','qid','answer']);
@@ -56,19 +57,22 @@ function ensureSheets(){
   }
 }
 function stateMap(){
-  const cache = CacheService.getScriptCache();
-  const cached = cache.get('stateMap');
-  if(cached){ try{ return JSON.parse(cached); }catch(e){} }
-  const s = sh('state').getDataRange().getValues();
-  const m={}; s.slice(1).forEach(r=>{ m[String(r[0])]=r[1]; });
-  return m;
+  const props = PropertiesService.getScriptProperties();
+  return JSON.parse(props.getProperty('SN_STATE') || '{}');
+}
+function initStateProps(){
+  const props = PropertiesService.getScriptProperties();
+  if(props.getProperty('SN_STATE')) return;
+  props.setProperty('SN_STATE', JSON.stringify({
+    mode:'idle_closed', question:'', pin:DEFAULT_PIN,
+    teams:'1팀|2팀|3팀|4팀|5팀', songs:'||||'
+  }));
 }
 function setState(k,v){
-  const m = stateMap(); m[String(k)]=v;
-  CacheService.getScriptCache().put('stateMap', JSON.stringify(m), 21600);
-  const s=sh('state').getDataRange().getValues();
-  for(let i=1;i<s.length;i++){ if(String(s[i][0])===String(k)){ sh('state').getRange(i+1,2).setValue(v); return; } }
-  sh('state').appendRow([k,v]);
+  const props = PropertiesService.getScriptProperties();
+  const m = JSON.parse(props.getProperty('SN_STATE') || '{}');
+  m[String(k)]=v;
+  props.setProperty('SN_STATE', JSON.stringify(m));
 }
 function getPinValue(){ return stateMap().pin || DEFAULT_PIN; }
 function tableLogin(b){
