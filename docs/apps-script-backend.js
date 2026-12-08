@@ -23,6 +23,7 @@ function doGet(e){
       case 'setMode':      return json(setMode(body));
       case 'nextQuestion': return json(nextQuestion(body));
       case 'setTeams':     return json(setTeams(body));
+      case 'seedDemo':     return json(seedDemo(body));
       default:             return json({ok:true, mode:'ready'});
     }
   }catch(err){ return json({ok:false,error:String(err)}); }
@@ -106,6 +107,29 @@ function nextQuestion(b){
   setState('question', JSON.stringify(question));
   setState('mode','quiz'); setState('closed','false');
   return {ok:true, question};
+}
+function seedDemo(b){
+  if(String(b.pin)!==String(getPinValue())) return {ok:false,error:'auth'};
+  const teams='김철수(솔로몬 상점가)|박미영(양곤 한인교회 찬양팀)|이동현(플렉스패스 듀오)|최수진(한글학교 엄마합창단)|정대호(해병전우회 김영웅)';
+  const songs='내 사랑 내 고향|하늘을 달리다|아로요|그gteum의 약속|아 버지';
+  setState('teams', teams); setState('songs', songs);
+  const qs = sh('questions');
+  if(qs.getLastRow()>1) qs.clear(); qs.appendRow(['id','idx','type','text','options','answer','answerText']);
+  const demo=[
+    ['q1',1,'mc','미얀마의 옛 수도가 아닌 것은?','양곤|만달레이|바간|네피도',3,'네피도가 아니라... 잠깐, 네피도가 수도죠! 정답은 "양곤" — 옛 수도였던 양곤을 묻는 함정 문제였습니다.'],
+    ['q2',2,'mc','한국의 설날에 먹는 대표 음식은?','떡국|김치찌개|삼계탕|팥죽',0,'떡국 — 한 그릇 먹으면 나이 한 살 더 먹는다고 하죠!'],
+    ['q3',3,'dt','미얀마의 공용어로 "감사합니다"를 무엇이라고 하나요?','',0,'체주팅바데 — 다 같이 한번 불러봅시다!'],
+    ['q4',4,'mc','2026 미얀마 한인회 회장 배심 회원 수는? (참고문제)','10|15|20|25',1,'정답은 15명 — 한인회를 함께 이끌어가는 배심입니다.'],
+    ['q5',5,'dt','이번 송년회 노래자랑 대상 상품은 무엇인가요? (힌트: 새하얀 날개)',0,'대한항공 왕복 항공권 — 여러분의 표가 이 상품을 바꿉니다!'],
+    ['q6',6,'mc','미얀마 전통 인사 "밍갈라바"의 뜻은?','안녕하세요|감사합니다|죄송합니다|잘자요',0,'안녕하세요 — 아침·점심·저녁 모두 같은 말로 인사합니다.'],
+    ['q7',7,'dt','한국과 미얀마의 시차는 몇 시간인가요? (미얀마가 늦음)',0,'2시간 30분 — 한국이 2시간 30분 더 빠릅니다.']
+  ];
+  demo.forEach(r=>qs.appendRow(r));
+  setState('mode','idle'); setState('closed','true'); setState('question','');
+  // 테스트 투표 데이터 정리
+  const vs=sh('votes'); if(vs.getLastRow()>1) vs.deleteRows(2, vs.getLastRow()-1);
+  const qa=sh('quiz'); if(qa.getLastRow()>1) qa.deleteRows(2, qa.getLastRow()-1);
+  return {ok:true, teams:teams, quizCount:demo.length};
 }
 function setTeams(b){
   if(String(b.pin)!==String(getPinValue())) return {ok:false,error:'auth'};
