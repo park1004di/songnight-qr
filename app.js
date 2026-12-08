@@ -40,22 +40,18 @@ function tableGate(tableNo){
   const go = async()=>{
     const pw = document.getElementById('tpw').value.trim();
     if(pw.length!==4){ document.getElementById('terr').textContent='4자리 비밀번호를 입력해 주세요'; return; }
-    const r = await call('tableLogin',{table:tableNo, pw});
-    if(r.ok){ sessionStorage.setItem('sn_tpw_'+tableNo, pw); attendee(tableNo); }
-    else if(r.first){ sessionStorage.setItem('sn_tpw_'+tableNo, pw); attendee(tableNo); }
-    else{ document.getElementById('terr').textContent='비밀번호가 올바르지 않습니다'; }
+    sessionStorage.setItem('sn_tpw_'+tableNo, pw);
+    attendee(tableNo);
   };
   document.getElementById('tgo').onclick = go;
   document.getElementById('tpw').onkeydown = e=>{ if(e.key==='Enter') go(); };
 }
 
 async function attendee(tableNo){
+  const urlPw = qs.get('pw');
+  if(urlPw && /^\d{4}$/.test(urlPw)){ sessionStorage.setItem('sn_tpw_'+tableNo, urlPw); }
   const saved = sessionStorage.getItem('sn_tpw_'+tableNo);
-  if(saved){
-    const chk = await call('tableLogin',{table:tableNo, pw:saved});
-    if(chk.ok){ await attendeeBody(tableNo); return; }
-    sessionStorage.removeItem('sn_tpw_'+tableNo);
-  }
+  if(saved){ await attendeeBody(tableNo); return; }
   tableGate(tableNo);
 }
 async function attendeeBody(tableNo){
