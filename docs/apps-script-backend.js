@@ -67,13 +67,12 @@ function setState(k,v){ const s=sh('state').getDataRange().getValues();
 function getPinValue(){ return stateMap().pin || DEFAULT_PIN; }
 function tableLogin(b){
   genTablePws();
-  const ts = sh('tablepw');
-  const rows = ts.getDataRange().getValues().slice(1);
-  const hit = rows.find(r=>String(r[0])===String(b.table));
-  if(hit) return {ok: String(hit[1])===String(b.pw)};
-  // 여전히 없으면(누락분) 즉시 신규 발급 후 입력값 채택 — 첫 입력이 그 테이블 비밀번호가 됨
-  const pw = String(b.pw);
-  if(/^\d{4}$/.test(pw)){ ts.appendRow([b.table, pw]); return {ok:true, first:true}; }
+  const rows = sh('tablepw').getDataRange().getValues().slice(1)
+    .map(r=>[String(r[0]).trim(), String(r[1]).trim()]);
+  const hit = rows.find(r=>r[0]===String(b.table).trim());
+  if(hit) return {ok: hit[1]===String(b.pw).trim()};
+  const pw = String(b.pw).trim();
+  if(/^\d{4}$/.test(pw)){ sh('tablepw').appendRow([b.table, pw]); return {ok:true, first:true}; }
   return {ok:false, error:'invalid'};
 }
 function listTablePws(b){
