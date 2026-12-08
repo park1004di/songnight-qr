@@ -42,9 +42,8 @@ function tableGate(tableNo){
     if(pw.length!==4){ document.getElementById('terr').textContent='4자리 비밀번호를 입력해 주세요'; return; }
     const r = await call('tableLogin',{table:tableNo, pw});
     if(r.ok){ sessionStorage.setItem('sn_tpw_'+tableNo, pw); attendee(tableNo); }
-    else{ document.getElementById('terr').textContent = r.error==='not registered'
-      ? '아직 이 테이블이 등록되지 않았습니다. 운영진에게 문의해 주세요'
-      : '비밀번호가 올바르지 않습니다'; }
+    else if(r.first){ sessionStorage.setItem('sn_tpw_'+tableNo, pw); attendee(tableNo); }
+    else{ document.getElementById('terr').textContent='비밀번호가 올바르지 않습니다'; }
   };
   document.getElementById('tgo').onclick = go;
   document.getElementById('tpw').onkeydown = e=>{ if(e.key==='Enter') go(); };
