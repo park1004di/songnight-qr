@@ -207,8 +207,22 @@ async function adminMain(pin){
       });
   };
   loadQ();
-  window.ask = async function(qid){
-    await call('askQuestion',{pin, qid}); adminMain(pin);
+  window.ask = async function(qid, btn){
+    const btn = event && event.currentTarget;
+    if(btn){ btn.style.opacity='0.5'; btn.innerHTML='<div class="no">⏳</div><div style="flex:1"><b>출제 중…</b></div>'; }
+    const r = await call('askQuestion',{pin, qid});
+    if(r.ok){
+      const el=document.getElementById('qlist');
+      const banner=document.createElement('div');
+      banner.className='box'; banner.style.marginBottom='10px';
+      banner.innerHTML='<b style="color:var(--gold2)">✅ 출제 완료 — 참석자 폰·스크린에 방금 문제가 표시되었습니다</b>';
+      el.parentNode.insertBefore(banner, el);
+      if(btn){ btn.style.opacity='1'; btn.innerHTML=btn.dataset.orig||btn.innerHTML; }
+      setTimeout(()=>{ const b=document.querySelector('.box'); if(b) b.remove(); }, 5000);
+    } else {
+      alert('출제 실패: '+(r.error||'알 수 없는 오류'));
+      if(btn){ btn.style.opacity='1'; }
+    }
   };
   document.getElementById('openQuiz').onclick = async()=>{
     await post('nextQuestion',{pin}); adminMain(pin);
