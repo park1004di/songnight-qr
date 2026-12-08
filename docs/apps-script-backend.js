@@ -100,7 +100,7 @@ function nextQuestion(b){
   const qs = sh('questions');
   if(qs.getLastRow()<=1){ qs.appendRow(['id','idx','type','text','options','answer','answerText']); }
   const rows = qs.getDataRange().getValues().slice(1);
-  const q = rows.find(r=>String(r[6])!=='published');
+  const q = rows.find(r=>String(r[0])!=='id' && String(r[6])!=='published');
   if(!q) return {ok:false,error:'no more questions'};
   const question = {id:q[0], idx:q[1], type:q[2], text:q[3],
     options:String(q[4]).split('|'), answer:q[5], answerText:String(q[6]||q[5])};
