@@ -70,7 +70,9 @@ ok('문제 칸(3~7열) 글자 서식', sheets.questions.fmt['3:5'] === '@');
 r = call('askQuestion', { pin: PIN, qid: nid });
 ok('새 문제 출제', r.ok && r.question.text === '새 문제 | 줄 바꿈' && r.question.options.length === 3);
 let st = call('getState');
-ok('getState 에 새 문제', st.mode === 'quiz' && st.question.id === nid && +st.question.answer === 2);
+ok('getState 에 새 문제', st.mode === 'quiz' && st.question.id === nid && st.question.options.length === 3);
+/* 정답(answer)은 퀴즈가 마감된 뒤에만 내려준다 — 받는 중엔 없다(베끼기 방지). */
+ok('받는 중 정답은 안 나감', st.question.answer === undefined && st.question.answerText === undefined, JSON.stringify(st.question));
 
 r = call('saveQuestion', { pin: PIN, item: { id: nid, type: 'mc', text: '고친 문제', options: ['A', 'B'], answer: 1 } });
 ok('수정: 같은 id·같은 자리', r.ok && r.id === nid && r.questions[7].text === '고친 문제' && r.questions.length === 9);

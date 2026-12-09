@@ -362,7 +362,15 @@ function buildView() {
   });
   const raw = String(m.mode || 'idle_closed');
   const parts = raw.split('_');
-  const q = m.question ? JSON.parse(m.question) : null;
+  let q = m.question ? JSON.parse(m.question) : null;
+  /* ★ 정답(answer·answerText)은 퀴즈가 마감(정답 공개)된 뒤에만 내려준다.
+     받는 중(quiz_open)에 정답이 나가 있으면 폰·스크린의 네트워크 응답으로
+     정답을 먼저 볼 수 있다 — 베끼기 방지 목적과 정반대.
+     다른 모드(대기·노래자랑·결과 등)에서도 가린다. */
+  if (q && !(parts[0] === 'quiz' && parts[1] !== 'open')) {
+    q = Object.assign({}, q);
+    delete q.answer; delete q.answerText;
+  }
   let ao = [];
   let answers = [];
   if (q) {
