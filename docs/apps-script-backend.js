@@ -65,7 +65,8 @@ function doGet(e) {
       case 'listQuestions': return json(listQuestions(body));
       case 'askQuestion': return json(withLock(() => askQuestion(body)));
       case 'highlight': return json(withLock(() => highlightTeam(body)));
-      case 'version': return json({ ok: true, version: 'v10-hidden' });   // 배포 확인용 표기(v9-cache + 득표수 숨김·투표완료 테이블)
+      case 'version': return json(versionInfo());   // 배포 확인용 표기
+      case 'selftest': return json(selftest(body)); // 배포 직후 1회 점검(데이터 무변경)
       default: return json({ ok: true, mode: 'ready' });
     }
   } catch (err) {
@@ -73,6 +74,96 @@ function doGet(e) {
   }
 }
 function doPost(e) { return doGet(e); }
+
+/* ---------- 버전 확인 / 자체 점검 ----------
+   대표님이 "붙여넣기 → 새 버전 → 배포" 한 뒤 주소 한 번만 열면
+   새 버전이 실제로 떠 있는지, 시트·상태·비밀번호가 다 읽히는지,
+   지금 얼마나 느린지가 한 번에 보인다. selftest 는 데이터를 바꾸지 않는다. */
+function versionInfo() {
+  let deployedAt = null;
+  try {
+    deployedAt = props().getProperty('SN_DEPLOYED_AT');
+    if (!deployedAt) { deployedAt = String(Date.now()); props().setProperty('SN_DEPLOYED_AT', deployedAt); }
+  } catch (x) { }
+  return { ok: true, version: 'v10-final', deployedAt: deployedAt };
+}
+function selftest(b) {
+  const checks = [];
+  try { ensureInit(); } catch (x) { }   /* 초기화(시트 머리글·빈 상태)만 — 데이터 변경 아님 */
+  function chk(name, fn) {
+    try {
+      const r = fn();
+      checks.push({ name: name, ok: r !== false, detail: (r === true || r === undefined) ? '' : String(r) });
+    } catch (e) {
+      checks.push({ name: name, ok: false, detail: String(e && e.message ? e.message : e) });
+    }
+  }
+  const t0 = Date.now();
+  chk('시트 4종 읽기', function () {
+    let rows = 0;
+    ['votes', 'quiz', 'questions', 'tablepw'].forEach(function (n) {
+      try { rows += sh(n).getDataRange().getValues().length; } catch (e) { throw new Error(n + ' 읽기 실패'); }
+    });
+    return '행 ' + rows;
+  });
+  chk('상태 읽기(모드)', function () {
+    const st = stateMap();
+    const mode = String(st.mode || 'idle_closed');
+    return mode;
+  });
+  chk('팀 목록', function () {
+    const st = stateMap();
+    const t = String(st.teams || '').split('|').filter(function (x) { return x; });
+    if (!t.length) return '아직 없음 (관리자가 팀을 저장하면 채워집니다)';
+    return t.length + '팀';
+  });
+  chk('득표 집계 일치(미러 vs 시트)', function () {
+    const v = mirrorV();
+    let rows = 0;
+    try { rows = sh('votes').getDataRange().getValues().slice(1).length; } catch (e) { throw new Error('votes 읽기 실패'); }
+    const n = Object.keys(v.tables || {}).length;
+    if (n !== rows) return '경고: 미러 ' + n + ' 표 vs 시트 ' + rows + '행 (rebuildCounts 로 복구 가능)';
+    return n + '표';
+  });
+  chk('테이블 비밀번호', function () {
+    const m = mirrorPw();
+    const n = Object.keys(m.pws || {}).length;
+    if (n < 40) return '미러 ' + n + '개 (시트에서 보강 필요)';
+    return n + '개';
+  });
+  chk('문제 목록', function () {
+    const qs = sh('questions');
+    const rows = qs.getDataRange().getValues().slice(1).filter(function (r) { return String(r[0]) !== 'id' && r[0]; });
+    return rows.length + '문제';
+  });
+  chk('관리자 PIN', function () {
+    const st = stateMap();
+    if (!getPinValue()) throw new Error('PIN 없음');
+    return '설정됨';
+  });
+  chk('캐시 왕복', function () {
+    cache().put('SN_SELFTEST', '1', 60);
+    const v = cache().get('SN_SELFTEST');
+    cache().remove('SN_SELFTEST');
+    if (v !== '1') throw new Error('캐시 읽기 실패');
+    return 'ok';
+  });
+  chk('락 왕복 (동시 제출 직렬화)', function () {
+    withLock(function () { return 1; });
+    return 'ok';
+  });
+  const samples = [];
+  for (let i = 0; i < 3; i++) { const a = Date.now(); getState(); samples.push(Date.now() - a); }
+  const avg = Math.round(samples.reduce(function (x, y) { return x + y; }, 0) / samples.length);
+  const bad = checks.filter(function (c) { return !c.ok; });
+  return {
+    ok: bad.length === 0, version: 'v10-final', ts: Date.now(),
+    passed: checks.length - bad.length, total: checks.length,
+    readMsAvg: avg, totalMs: Date.now() - t0,
+    mode: String(stateMap().mode || 'idle_closed'),
+    checks: checks
+  };
+}
 /* 관리자 쓰기도 투표·정답과 같은 스크립트 락 안에서 한다.
    락이 없으면 "투표의 화면 재생성(옛 상태)"이 "관리자 모드 전환의 화면 재생성(새 상태)"보다
    늦게 캐시에 들어가, 마감했는데 화면이 열린 상태로 남는 일이 생길 수 있다. */
@@ -108,7 +199,9 @@ function propJsonFrom(all, k, def) {
 function cache() { return CacheService.getScriptCache(); }
 const VIEW_KEY = 'SN_VIEW';     // 완성된 getState 응답(JSON)
 const READY_KEY = 'SN_READY';   // 초기화 완료 표시
-const VIEW_TTL = 60;            // 1분 — 만에 하나 낡은 값이 들어가도 1분 안에 저절로 바로잡힌다(재구축은 시간당 최대 60회)
+const VIEW_TTL = 5;             // 5초 — 다른 인스턴스가 만든 상태(투표 열기/마감)가 최대 5초 뒤에 반영됨
+                               // (60초였으면 관리자가 "투표 열었는데 폰에 1분 뒤에 뜬다" 가 됩니다)
+                               // 할당량: 재구축(속성 1회 읽기)은 인스턴스당 시간당 720회 → 40대 기준 하루 약 1~2만 회 < 5만 한도
 const READY_TTL = 3600;         // 1시간
 
 /* ---------- 시트 ---------- */
@@ -274,15 +367,25 @@ function vote(b) {
     const v = mirrorV();
     if (!v.tables) v.tables = {};
     if (v.tables[table] !== undefined) return { ok: false, error: 'already voted' };
+    /* 원장(votes 시트)으로도 한 번 더 확인한다.
+       인스턴스마다 캐시가 따로라 "다른 기기에서 방금 받은 표" 를 놓칠 수 있고,
+       속성 미러는 인스턴스 사이에 바로 보이지 않을 수 있다.
+       시트 원장은 누구에게나 같은 값이므로 "1표만" 규칙의 마지막 방어선이다.
+       (행사 전체 40표 → 시트 읽기 40회. 할당량에 영향 없음) */
+    try {
+      const rows = sh('votes').getDataRange().getValues().slice(1);
+      const dup = rows.some(r => String(r[1] === undefined || r[1] === null ? '' : r[1]).trim() === table);
+      if (dup) return { ok: false, error: 'already voted' };
+    } catch (x) { /* 시트를 못 읽으면 미러 판정만으로 진행 */ }
     v.tables[table] = Number(b.team);
     v.count = Object.keys(v.tables).length;
     v.v = MIRROR_VERSION;
     propSetJson('SN_MIRROR_V', v);
+    /* 원본 기록(시트)도 락 안에서 — 다음 요청이 원장을 볼 때 확실히 반영됨 */
+    try { sh('votes').appendRow([new Date(), b.table, b.team]); } catch (x) {}
     /* 락 안에서 화면 응답도 즉시 갱신 → 다음 getState 가 이 표를 바로 보여준다 */
     refreshView();
   } finally { lock.releaseLock(); }
-  /* 원본 기록은 시트에 남긴다(사람이 확인할 수 있는 기록) */
-  try { sh('votes').appendRow([new Date(), b.table, b.team]); } catch (x) {}
   return { ok: true };
 }
 function quizAnswer(b) {

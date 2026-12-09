@@ -251,12 +251,19 @@ function runSuite(file) {
   const perCall = propReads / 20;                                        // 캐시 상태 기준
   const perHour = Math.round(callsPerHour * perCall);
   console.log(`  시간당 getState 호출 ≈ ${callsPerHour.toLocaleString()}회 (참가자40×6초 + 관리자×3초 + 스크린×2초)`);
-  const rebuilds = Math.ceil(3600 / 60);    // 캐시 만료(1분)로 인한 재구축 횟수
+  /* 캐시 만료 주기는 실제 백엔드 파일의 VIEW_TTL 을 그대로 읽는다 */
+  let viewTtl = 60;
+  try {
+    const src = fs.readFileSync(path.join(ROOT, file), 'utf8');
+    const mm = src.match(/const\s+VIEW_TTL\s*=\s*(\d+)/);
+    if (mm) viewTtl = Number(mm[1]);
+  } catch (e) { }
+  const rebuilds = Math.ceil(3600 / viewTtl);    // 캐시 만료로 인한 재구축 횟수(인스턴스 1개 기준)
   console.log(`  호출당 속성 읽기 ${perCall}회 → 시간당 속성 읽기 ≈ ${perHour.toLocaleString()}회`);
-  console.log(`  (캐시 만료 재구축 포함: 시간당 최대 ${rebuilds}회 × 속성 읽기 1회 = ${rebuilds}회 추가)`);
-  check('시간당 속성 읽기가 할당량(50,000/일) 안에 든다', (perHour + rebuilds) <= 50000, (perHour + rebuilds).toLocaleString() + '회/시');
-  const perDay = perHour * 4;
-  console.log(`  4시간 행사 기준 최대 ≈ ${perDay.toLocaleString()}회/일 (할당량 50,000/일)`);
+  console.log(`  (캐시 만료 재구축 포함: VIEW_TTL ${viewTtl}초 → 시간당 최대 ${rebuilds}회 × 속성 읽기 1회 = ${rebuilds}회 추가 · 인스턴스당)`);
+  check('시간당 속성 읽기가 할당량(50,000/일) 안에 든다', (perHour + rebuilds * 8) <= 50000, (perHour + rebuilds * 8).toLocaleString() + '회/시(인스턴스 8개 기준)');
+  const perDay = (perHour + rebuilds * 8) * 4;
+  console.log(`  4시간 행사 기준 최대 ≈ ${perDay.toLocaleString()}회/일 (할당량 50,000/일 · 인스턴스 8개 가정)`);
 
   const failed = results.filter(r => !r.ok);
   console.log(`\n  → ${file}: ${results.length - failed.length}/${results.length} 통과` +

@@ -1,8 +1,8 @@
 # Apps Script 백엔드 버전 안내 + 배포 절차
 
 > 2026 송년회 QR 시스템 · 2026-12-09 기준
-> **배포본: `docs/apps-script-backend.js` (= v9-cache 계열, 최신 표기 `v10-hidden`)** — `?action=version` 이 `v10-hidden` 이면 반영 완료
-> v10-hidden = v9-cache + 투표 중 득표수 비공개(최종 결과에서만 공개) + 투표 완료 테이블 목록(`votedTables`, 관리자 미투표 표시용)
+> **배포본: `docs/apps-script-backend.js` (= v9-cache 계열, 최신 표기 `v10-final`)** — `?action=version` 이 `v10-final` 이면 반영 완료
+> v10-final = v9-final(5초 동기화·원장 확인·selftest) + 투표 중 득표수 비공개(최종 결과에서만 공개) + 투표 완료 테이블 목록(`votedTables`, 관리자 미투표 표시용)
 > **사용 금지: `docs/apps-script-backend-v8fast.js` (= v8-fast)** — 투표·정답 쓰기에 잠금이 없어 동시 제출 시 유실(tools/test-v9-concurrency.js 로 재현). **배포 금지**, 참고용으로만 보관
 > **롤백: `docs/apps-script-backend-v7.js`** — 예전 버전(느림)
 
@@ -51,7 +51,7 @@
 2. https://script.google.com → 기존 "2026 송년회 QR" 스크립트 열기.
 3. 편집기 기존 코드 **전부 지우고** 복사한 코드 붙여넣기 → 저장(Ctrl+S).
 4. 배포관리 → 새 버전 → 연필 → 버전 "새 버전" → 배포. (배포 대상·URL은 그대로)
-5. 아래 주소로 확인 → `{"ok":true,"version":"v10-hidden",...}` 이면 끝.
+5. 아래 주소로 확인 → `{"ok":true,"version":"v10-final",...}` 이면 끝.
    https://script.google.com/macros/s/AKfycbwx_appi5DMa-pJ_s-Zu-lSpWpxsOiYxPaXG1qOsUqRrWn3mr0lAe2098vgJ67CDavHjg/exec?action=version
 
 붙여넣어도 **팀명·노래곡·득표·출제 중 문제·빠른 정답 순위·테이블 비밀번호는 유지**됩니다.
