@@ -1,0 +1,204 @@
+#!/usr/bin/env node
+/* ============================================================
+   Apps Script 백엔드 로컬 하네스 (v7 ↔ v8 비교)
+   ------------------------------------------------------------
+   Apps Script 런타임(SpreadsheetApp / PropertiesService /
+   ContentService / LockService)을 메모리로 흉내 내고, 저장소의
+   백엔드 소스를 그대로 로드해 14개 액션 + 40테이블 동시 투표를
+   통과시키면서 "요청 1회당 시트 읽기 횟수"를 계측합니다.
+
+     node tools/apps-script-harness.js
+   ============================================================ */
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+
+const ROOT = path.resolve(__dirname, '..');
+const PIN = '1226';
+const PW = {};                       // 테이블 비밀번호 (40개)
+for (let i = 1; i <= 40; i++) PW[String(i)] = String(1000 + ((i * 7919) % 9000));
+
+/* ---------- Apps Script 목(mock) ---------- */
+function makeEnv() {
+  const store = {};                  // script properties
+  const sheets = {};                 // 시트 데이터
+  const stats = { sheetReads: 0, sheetWrites: 0, bySheet: {} };
+
+  function sheet(name) {
+    if (!sheets[name]) sheets[name] = { data: [] };
+    const s = sheets[name];
+    return {
+      getLastRow() { return s.data.length; },
+      appendRow(row) { s.data.push(row.map(v => v)); stats.sheetWrites++; },
+      getDataRange() {
+        return { getValues() { stats.sheetReads++; stats.bySheet[name] = (stats.bySheet[name] || 0) + 1; return s.data.map(r => r.slice()); } };
+      },
+      deleteRows(start, count) { s.data.splice(start - 1, count); stats.sheetWrites++; },
+      clear() { s.data = []; stats.sheetWrites++; }
+    };
+  }
+  const spreadsheet = {
+    getSheetByName(n) { return sheets[n] ? sheet(n) : null; },
+    insertSheet(n) { sheets[n] = { data: [] }; return sheet(n); }
+  };
+  const props = {
+    getProperty(k) { return Object.prototype.hasOwnProperty.call(store, k) ? store[k] : null; },
+    setProperty(k, v) { store[k] = String(v); },
+    deleteProperty(k) { delete store[k]; },
+    getProperties() { return Object.assign({}, store); }
+  };
+  const lock = { waitLock() { /* Apps Script 는 동기 blocks */ }, releaseLock() { } };
+
+  const sandbox = {
+    SpreadsheetApp: { getActive() { return spreadsheet; }, getActiveSpreadsheet() { return spreadsheet; } },
+    PropertiesService: { getScriptProperties() { return props; }, getDocumentProperties() { return props; } },
+    ContentService: {
+      MimeType: { JSON: 'application/json' },
+      createTextOutput(content) { return { setMimeType() { return this; }, getContent() { return content; } }; }
+    },
+    LockService: { getScriptLock() { return lock; } },
+    console
+  };
+  sandbox.globalThis = sandbox;
+  return { sandbox, stats, store, sheets };
+}
+
+/* ---------- 백엔드 로드 ---------- */
+function loadBackend(file) {
+  const env = makeEnv();
+  const code = fs.readFileSync(path.join(ROOT, file), 'utf8');
+  vm.createContext(env.sandbox);
+  vm.runInContext(code, env.sandbox, { filename: file });
+  return env;
+}
+/* 실제 화면( app.js call() )과 같은 방식으로 호출한다:
+   평면 파라미터 + d(JSON) 둘 다 보낸다. */
+function call(env, params) {
+  const p = Object.assign({}, params);
+  const d = encodeURIComponent(JSON.stringify(params));
+  const out = env.sandbox.doGet({ parameter: Object.assign({}, p, { d: d }) });
+  const raw = typeof out === 'string' ? out : out.getContent();
+  return JSON.parse(raw);
+}
+
+/* ---------- 테스트 스위트 ---------- */
+const results = [];
+function check(name, ok, detail) {
+  results.push({ name, ok: !!ok });
+  console.log(`${ok ? '  ✅' : '  ❌'} ${name}${detail ? ' — ' + detail : ''}`);
+}
+function section(t) { console.log('\n▶ ' + t); }
+
+function runSuite(file) {
+  console.log('\n' + '='.repeat(64));
+  console.log('백엔드 소스: ' + file);
+  console.log('='.repeat(64));
+  results.length = 0;
+  const env = loadBackend(file);
+  const c = p => call(env, p);
+
+  /* 실제 스프레드시트와 같은 상황을 만든다.
+     - tablepw: 인쇄된 표 비밀번호 40개가 이미 있음
+     - votes  : 배포 직전까지 집계된 표 3개
+     - quiz   : q1 에 대한 제출 1개  */
+  env.sheets.tablepw = { data: [['table', 'pw']].concat(Object.keys(PW).map(t => [t, PW[t]])) };
+  env.sheets.votes = { data: [['timestamp', 'table', 'team'], [new Date(), 1, 0], [new Date(), 2, 1], [new Date(), 3, 2]] };
+  env.sheets.quiz = { data: [['timestamp', 'table', 'qid', 'answer'], [new Date(), 1, 'q1', '양곤']] };
+
+  section('0. 배포 직후 상태 복원 (미러가 시트에서 자동 복구)');
+  let r = c({ action: 'getState' });
+  check('기존 투표 3건 유지', r.voteCount === 3, 'voteCount=' + r.voteCount);
+  r = c({ action: 'vote', table: '1', team: '0', pw: PW['1'] });
+  check('이미 투표한 표는 중복 거부', r.ok === false, 'error=' + r.error);
+  r = c({ action: 'tableLogin', table: '1', pw: PW['1'] });
+  check('tableLogin (정답 비밀번호)', r.ok === true, 'error=' + r.error);
+
+  section('1. 관리자 진입 · 초기화');
+  r = c({ action: 'seedDemo', pin: PIN });
+  check('seedDemo (관리자 초기화)', r.ok === true, 'quizCount=' + r.quizCount);
+  r = c({ action: 'adminLogin', pin: '9999' });
+  check('adminLogin (틀린 PIN 거부)', r.ok === false, 'error=' + r.error);
+  r = c({ action: 'adminLogin', pin: PIN });
+  check('adminLogin (정답 PIN)', r.ok === true);
+
+  section('2. 14개 액션');
+  r = c({ action: 'version' }); check('version', r.ok === true, r.version);
+  r = c({ action: 'getState' });
+  check('getState', r.ok === true && r.teams.length === 5, 'teams=' + (r.teams || []).length);
+  r = c({ action: 'tableLogin', table: '1', pw: '0000' });
+  check('tableLogin (틀린 비밀번호 거부)', r.ok === false, 'error=' + r.error);
+  r = c({ action: 'setMode', pin: PIN, mode: 'vote', open: 'true' });
+  check('setMode (투표 열기)', r.ok === true, 'mode=' + r.mode);
+  r = c({ action: 'highlight', pin: PIN, team: '1팀' });
+  check('highlight', r.ok === true);
+  r = c({ action: 'setTeams', pin: PIN, teams: '1팀|2팀|3팀', songs: '가요|가요|가요' });
+  check('setTeams', r.ok === true);
+  r = c({ action: 'listQuestions', pin: PIN });
+  check('listQuestions', r.ok === true && (r.questions || []).length > 0, (r.questions || []).length + '개');
+  r = c({ action: 'listTablePws', pin: PIN });
+  check('listTablePws (관리자 전용)', r.ok === true && (r.pws || []).length === 40, (r.pws || []).length + '개');
+  r = c({ action: 'nextQuestion', pin: PIN });
+  check('nextQuestion', r.ok === true, r.question ? r.question.id : '');
+  r = c({ action: 'askQuestion', pin: PIN, qid: 'q3' });
+  check('askQuestion', r.ok === true, r.question ? r.question.id : '');
+
+  section('3. 투표 · 퀴즈 답 규칙');
+  c({ action: 'setMode', pin: PIN, mode: 'vote', open: 'true' });
+  r = c({ action: 'vote', table: '1', team: '0', pw: PW['1'] });
+  check('vote (표 1개)', r.ok === true, 'error=' + r.error);
+  r = c({ action: 'vote', table: '1', team: '0', pw: PW['1'] });
+  check('vote 중복 → 거부', r.ok === false, 'error=' + r.error);
+  c({ action: 'setMode', pin: PIN, mode: 'vote', open: 'false' });
+  r = c({ action: 'vote', table: '2', team: '0', pw: PW['2'] });
+  check('마감 후 투표 거부', r.ok === false, 'error=' + r.error);
+  c({ action: 'setMode', pin: PIN, mode: 'vote', open: 'true' });
+  c({ action: 'askQuestion', pin: PIN, qid: 'q3' });
+  r = c({ action: 'quizAnswer', table: '1', qid: 'q3', answer: '체주팅바데', pw: PW['1'] });
+  check('quizAnswer', r.ok === true, 'error=' + r.error);
+  r = c({ action: 'quizAnswer', table: '1', qid: 'q3', answer: '체주팅바데', pw: PW['1'] });
+  check('quizAnswer 중복 → 거부', r.ok === false, 'error=' + r.error);
+  r = c({ action: 'quizAnswer', table: '2', qid: 'q9', answer: 'x', pw: PW['2'] });
+  check('지난 문제(qid 불일치) 거부', r.ok === false, 'error=' + r.error);
+
+  section('4. 40테이블 동시 투표');
+  c({ action: 'seedDemo', pin: PIN });
+  c({ action: 'setTeams', pin: PIN, teams: '1팀|2팀|3팀|4팀|5팀', songs: '가요|가요|가요|가요|가요' });
+  c({ action: 'setMode', pin: PIN, mode: 'vote', open: 'true' });
+  const votes = [];
+  for (let t = 1; t <= 40; t++) votes.push(c({ action: 'vote', table: String(t), team: String((t - 1) % 5), pw: PW[String(t)] }));
+  const okCount = votes.filter(v => v.ok === true).length;
+  check('동시 40표 전부 기록', okCount === 40, okCount + '/40');
+  r = c({ action: 'getState' });
+  check('투표 수 40', r.voteCount === 40, 'voteCount=' + r.voteCount);
+  const sum = (r.votes || []).reduce((a, b) => a + b, 0);
+  check('팀별 집계 합계 40', sum === 40, '합계=' + sum + ' 분포=[' + (r.votes || []).join(',') + ']');
+  const dups = [];
+  for (let t = 1; t <= 40; t++) dups.push(c({ action: 'vote', table: String(t), team: '0', pw: PW[String(t)] }));
+  check('중복 투표 40건 전부 거부', dups.filter(d => d.ok === false).length === 40);
+
+  section('5. 읽기 비용 (게스트 폴링이 가장 자주 하는 호출)');
+  const before = env.stats.sheetReads;
+  const t0 = Date.now();
+  for (let i = 0; i < 20; i++) c({ action: 'getState' });
+  const ms = Date.now() - t0;
+  const reads = env.stats.sheetReads - before;
+  console.log(`  getState 20회: 시트 읽기 ${reads}회 · 소요 ${ms}ms (하네스 기준)`);
+  check('getState 1회당 시트 읽기 0회 (캐시 served)', reads === 0, reads + '회/20회');
+
+  const failed = results.filter(r => !r.ok);
+  console.log(`\n  → ${file}: ${results.length - failed.length}/${results.length} 통과` +
+    (failed.length ? ' · 실패: ' + failed.map(f => f.name).join(', ') : ''));
+  return { total: results.length, failed: failed.length, readsPerGetState: reads / 20 };
+}
+
+const v7 = runSuite('docs/apps-script-backend-v7.js');
+const v8 = runSuite('docs/apps-script-backend.js');
+
+console.log('\n' + '='.repeat(64));
+console.log('비교');
+console.log('='.repeat(64));
+console.log(`  v7: ${v7.total - v7.failed}/${v7.total} 통과 · getState 1회당 시트 읽기 ${v7.readsPerGetState}회`);
+console.log(`  v8: ${v8.total - v8.failed}/${v8.total} 통과 · getState 1회당 시트 읽기 ${v8.readsPerGetState}회`);
+console.log('  실서버 실측(현재 v7 배포본): getState 평균 3.0초 · 최대 4.0초');
+process.exit((v7.failed || v8.failed) ? 1 : 0);
