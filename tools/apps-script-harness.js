@@ -3,7 +3,7 @@
    Apps Script 백엔드 로컬 하네스 (v7 ↔ v8 비교)
    ------------------------------------------------------------
    Apps Script 런타임(SpreadsheetApp / PropertiesService /
-   ContentService / LockService)을 메모리로 흉내 내고, 저장소의
+   ContentService / LockService / CacheService)을 메모리로 흉내 내고, 저장소의
    백엔드 소스를 그대로 로드해 14개 액션 + 40테이블 동시 투표를
    통과시키면서 "요청 1회당 시트 읽기 횟수"를 계측합니다.
 
@@ -23,7 +23,8 @@ for (let i = 1; i <= 40; i++) PW[String(i)] = String(1000 + ((i * 7919) % 9000))
 function makeEnv() {
   const store = {};                  // script properties
   const sheets = {};                 // 시트 데이터
-  const stats = { sheetReads: 0, sheetWrites: 0, bySheet: {} };
+  const cacheStore = {};             // script cache
+  const stats = { sheetReads: 0, sheetWrites: 0, propReads: 0, cacheGets: 0, cachePuts: 0, bySheet: {} };
 
   function sheet(name) {
     if (!sheets[name]) sheets[name] = { data: [] };
@@ -43,10 +44,16 @@ function makeEnv() {
     insertSheet(n) { sheets[n] = { data: [] }; return sheet(n); }
   };
   const props = {
-    getProperty(k) { return Object.prototype.hasOwnProperty.call(store, k) ? store[k] : null; },
+    getProperty(k) { stats.propReads++; return Object.prototype.hasOwnProperty.call(store, k) ? store[k] : null; },
     setProperty(k, v) { store[k] = String(v); },
     deleteProperty(k) { delete store[k]; },
-    getProperties() { return Object.assign({}, store); }
+    getProperties() { stats.propReads++; return Object.assign({}, store); }
+  };
+  const cacheApi = {
+    get(k) { stats.cacheGets++; const e = cacheStore[k]; if (!e) return null; if (e.exp && e.exp < Date.now()) { delete cacheStore[k]; return null; } return e.val; },
+    put(k, v, ttl) { stats.cachePuts++; cacheStore[k] = { val: String(v), exp: ttl ? Date.now() + ttl * 1000 : 0 }; },
+    remove(k) { delete cacheStore[k]; },
+    flush() { Object.keys(cacheStore).forEach(k => delete cacheStore[k]); }
   };
   const lock = { waitLock() { /* Apps Script 는 동기 blocks */ }, releaseLock() { } };
 
@@ -58,10 +65,11 @@ function makeEnv() {
       createTextOutput(content) { return { setMimeType() { return this; }, getContent() { return content; } }; }
     },
     LockService: { getScriptLock() { return lock; } },
+    CacheService: { getScriptCache() { return cacheApi; } },
     console
   };
   sandbox.globalThis = sandbox;
-  return { sandbox, stats, store, sheets };
+  return { sandbox, stats, store, sheets, cacheStore };
 }
 
 /* ---------- 백엔드 로드 ---------- */
@@ -178,18 +186,61 @@ function runSuite(file) {
   check('중복 투표 40건 전부 거부', dups.filter(d => d.ok === false).length === 40);
 
   section('5. 읽기 비용 (게스트 폴링이 가장 자주 하는 호출)');
+  c({ action: 'getState' });                                    // 캐시 워밍
   const before = env.stats.sheetReads;
+  const beforeProp = env.stats.propReads;
   const t0 = Date.now();
   for (let i = 0; i < 20; i++) c({ action: 'getState' });
   const ms = Date.now() - t0;
   const reads = env.stats.sheetReads - before;
-  console.log(`  getState 20회: 시트 읽기 ${reads}회 · 소요 ${ms}ms (하네스 기준)`);
+  const propReads = env.stats.propReads - beforeProp;
+  console.log(`  getState 20회: 시트 읽기 ${reads}회 · 속성 읽기 ${propReads}회 · 소요 ${ms}ms (하네스 기준)`);
   check('getState 1회당 시트 읽기 0회 (캐시 served)', reads === 0, reads + '회/20회');
+  check('getState 1회당 속성 읽기 0회 (캐시가 살아 있는 동안)', propReads === 0, propReads + '회/20회');
+
+  section('6. 캐시 신선도 (쓰고 바로 읽어도 최신이어야 한다)');
+  c({ action: 'seedDemo', pin: PIN });                              // 4절의 40표를 초기화
+  c({ action: 'setTeams', pin: PIN, teams: '1팀|2팀|3팀|4팀|5팀', songs: '가요|가요|가요|가요|가요' });
+  c({ action: 'setMode', pin: PIN, mode: 'vote', open: 'true' });
+  const pre = c({ action: 'getState' });
+  const vr = c({ action: 'vote', table: '7', team: '2', pw: PW['7'] });
+  check('투표 성공', vr.ok === true, 'error=' + vr.error);
+  const post = c({ action: 'getState' });
+  check('투표 직후 getState 에 그 표가 바로 보인다',
+    post.voteCount === pre.voteCount + 1 && post.votes[2] === pre.votes[2] + 1,
+    `voteCount ${pre.voteCount}→${post.voteCount}, 3번팀 ${pre.votes[2]}→${post.votes[2]}`);
+  const dup = c({ action: 'vote', table: '7', team: '2', pw: PW['7'] });
+  check('캐시 갱신 후에도 중복 투표는 거부', dup.ok === false, 'error=' + dup.error);
+  c({ action: 'setMode', pin: PIN, mode: 'vote', open: 'false' });
+  check('마감 상태도 캐시에 반영됨', c({ action: 'getState' }).closed === true);
+  c({ action: 'setMode', pin: PIN, mode: 'vote', open: 'true' });
+
+  section('7. 응답 모양이 v7 과 같은가');
+  const shape = c({ action: 'getState' });
+  const keys = Object.keys(shape).sort().join(',');
+  const expected = 'answerOrder,closed,highlightTeam,mode,ok,question,teams,voteCount,votes';
+  check('getState 응답 필드 동일', keys === expected, keys);
+  const qShape = c({ action: 'askQuestion', pin: PIN, qid: 'q1' });
+  check('askQuestion 응답 필드 동일',
+    Object.keys(qShape.question || {}).sort().join(',') === 'answer,answerText,id,idx,options,text,type',
+    Object.keys(qShape.question || {}).sort().join(','));
+
+  section('8. 속성 읽기 할당량 예측 (하루 50,000회 기준)');
+  const callsPerHour = 40 * (3600 / 6) + 1 * (3600 / 3) + 1 * (3600 / 2);  // 참가자40·관리자1·스크린1
+  const perCall = propReads / 20;                                        // 캐시 상태 기준
+  const perHour = Math.round(callsPerHour * perCall);
+  console.log(`  시간당 getState 호출 ≈ ${callsPerHour.toLocaleString()}회 (참가자40×6초 + 관리자×3초 + 스크린×2초)`);
+  const rebuilds = Math.ceil(3600 / 300);   // 캐시 만료(5분)로 인한 재구축 횟수
+  console.log(`  호출당 속성 읽기 ${perCall}회 → 시간당 속성 읽기 ≈ ${perHour.toLocaleString()}회`);
+  console.log(`  (캐시 만료 재구축 포함: 시간당 최대 ${rebuilds}회 × 속성 읽기 1회 = ${rebuilds}회 추가)`);
+  check('시간당 속성 읽기가 할당량(50,000/일) 안에 든다', (perHour + rebuilds) <= 50000, (perHour + rebuilds).toLocaleString() + '회/시');
+  const perDay = perHour * 4;
+  console.log(`  4시간 행사 기준 최대 ≈ ${perDay.toLocaleString()}회/일 (할당량 50,000/일)`);
 
   const failed = results.filter(r => !r.ok);
   console.log(`\n  → ${file}: ${results.length - failed.length}/${results.length} 통과` +
     (failed.length ? ' · 실패: ' + failed.map(f => f.name).join(', ') : ''));
-  return { total: results.length, failed: failed.length, readsPerGetState: reads / 20 };
+  return { total: results.length, failed: failed.length, readsPerGetState: reads / 20, propReadsPerGetState: propReads / 20 };
 }
 
 const v7 = runSuite('docs/apps-script-backend-v7.js');
@@ -198,7 +249,7 @@ const v8 = runSuite('docs/apps-script-backend.js');
 console.log('\n' + '='.repeat(64));
 console.log('비교');
 console.log('='.repeat(64));
-console.log(`  v7: ${v7.total - v7.failed}/${v7.total} 통과 · getState 1회당 시트 읽기 ${v7.readsPerGetState}회`);
-console.log(`  v8: ${v8.total - v8.failed}/${v8.total} 통과 · getState 1회당 시트 읽기 ${v8.readsPerGetState}회`);
+console.log(`  v7: ${v7.total - v7.failed}/${v7.total} 통과 · getState 1회당 시트 읽기 ${v7.readsPerGetState}회 · 속성 읽기 ${v7.propReadsPerGetState}회`);
+console.log(`  v9: ${v8.total - v8.failed}/${v8.total} 통과 · getState 1회당 시트 읽기 ${v8.readsPerGetState}회 · 속성 읽기 ${v8.propReadsPerGetState}회`);
 console.log('  실서버 실측(현재 v7 배포본): getState 평균 3.0초 · 최대 4.0초');
 process.exit((v7.failed || v8.failed) ? 1 : 0);

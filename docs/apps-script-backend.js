@@ -1,6 +1,22 @@
 // ============================================================
-// 2026 송년회 QR 시스템 백엔드 — 최종안 v8 (상태 미러 + 캐시)
+// 2026 송년회 QR 시스템 백엔드 — 최종안 v9 (캐시 1개 + 속성 1회 일괄 읽기)
 // ★ 배포: Apps Script 전체 교체 → 저장 → 배포관리 → 연필 → 새 버전 → 배포
+//
+// v9 (v8 대비)
+//   이벤트 현장에서 40대 폰이 2~6초마다 getState 를 부르므로,
+//   스크립트 속성 읽기(하루 50,000회 할당량)를 아껴야 합니다.
+//   v8 은 getState 1회당 속성을 3~4회 읽었습니다(SN_INIT·SN_STATE·SN_MIRROR_V·SN_MIRROR_Q).
+//
+//   1) getState 는 CacheService 의 'SN_VIEW' 한 항목만 읽고 바로 반환합니다.
+//      캐시가 없으면 속성에서 만든 뒤 캐시에 넣습니다(만료 5분).
+//      → 캐시가 살아 있는 동안 속성 읽기 0회.
+//   2) 상태를 바꾸는 모든 쓰기(vote·quizAnswer·setMode·nextQuestion·askQuestion·
+//      setTeams·highlight·seedDemo)는 속성 갱신 직후 SN_VIEW 를 다시 만듭니다.
+//      → 캐시가 낡은 값을 내보내지 않습니다(투표 직후 바로 보임).
+//      vote·quizAnswer 는 이미 잡고 있는 락 안에서 처리합니다.
+//   3) 속성이 꼭 필요한 경로는 getProperties() 한 번으로 모읍니다.
+//      ensureInit 의 SN_INIT 확인도 캐시를 먼저 봅니다.
+// ============================================================
 //
 // v7 대비 무엇이 바뀌나 (목표: 투표/화면 반응 지연 제거)
 //   v7 은 요청마다 시트를 읽었습니다.
@@ -58,7 +74,7 @@ function json(o) {
   return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
 }
 
-/* ---------- 스크립트 속성(캐시) ---------- */
+/* ---------- 스크립트 속성 ---------- */
 function props() { return PropertiesService.getScriptProperties(); }
 function propGet(k, def) { const v = props().getProperty(k); return v === null || v === undefined ? def : v; }
 function propSet(k, v) { props().setProperty(k, v); }
@@ -67,6 +83,22 @@ function propJson(k, def) {
   catch (x) { return def; }
 }
 function propSetJson(k, v) { props().setProperty(k, JSON.stringify(v)); }
+/* 한 번에 전부 읽기 — getState 1회당 속성 읽기 1회로 줄이기 위함 */
+function propsAll() { return props().getProperties() || {}; }
+function propFrom(all, k, def) { const v = all[k]; return v === undefined ? def : v; }
+function propJsonFrom(all, k, def) {
+  try { const v = all[k]; return v ? JSON.parse(v) : def; }
+  catch (x) { return def; }
+}
+
+/* ---------- 캐시(읽기 경로) ---------- */
+/* CacheService 는 인스턴스 공유 + 문서상 읽기 할당량이 없어,
+   40대 폴링을 받아도 속성 할당량을 쓰지 않습니다. */
+function cache() { return CacheService.getScriptCache(); }
+const VIEW_KEY = 'SN_VIEW';     // 완성된 getState 응답(JSON)
+const READY_KEY = 'SN_READY';   // 초기화 완료 표시
+const VIEW_TTL = 300;           // 5분
+const READY_TTL = 3600;         // 1시간
 
 /* ---------- 시트 ---------- */
 function sh(n) {
@@ -100,6 +132,10 @@ function getPinValue() { return stateMap().pin || DEFAULT_PIN; }
 function mirrorV() { return propJson('SN_MIRROR_V', { v: MIRROR_VERSION, tables: {}, count: 0 }); }
 function mirrorQ() { return propJson('SN_MIRROR_Q', { v: MIRROR_VERSION, qid: '', items: [] }); }
 function mirrorPw() { return propJson('SN_MIRROR_PW', { v: MIRROR_VERSION, pws: {} }); }
+/* 일괄 읽기 버전 (캐시 미스 시 한 번에 읽는다) */
+function mirrorVFrom(all) { return propJsonFrom(all, 'SN_MIRROR_V', { v: MIRROR_VERSION, tables: {}, count: 0 }); }
+function mirrorQFrom(all) { return propJsonFrom(all, 'SN_MIRROR_Q', { v: MIRROR_VERSION, qid: '', items: [] }); }
+function stateMapFrom(all) { return propJsonFrom(all, 'SN_STATE', {}); }
 
 /* 시트 → 미러 복원 (최초 1회 / 미러가 비었을 때) */
 function rebuildMirrorFromSheets() {
@@ -139,11 +175,15 @@ function rebuildMirrorFromSheets() {
 
 /* 최초 1회만 시트 초기화(헤더 생성/표 비밀번호 생성) — 그 뒤 요청마다 하지 않음 */
 function ensureInit() {
-  if (propGet('SN_INIT') === MIRROR_VERSION) return;
+  const c = cache();
+  /* 초기화 여부는 캐시를 먼저 본다 → 속성 읽기를 쓰지 않는다 */
+  if (c.get(READY_KEY)) return;
+  if (propGet('SN_INIT') === MIRROR_VERSION) { c.put(READY_KEY, '1', READY_TTL); return; }
   initStateProps();
   ensureSheets();
   rebuildMirrorFromSheets();
   propSet('SN_INIT', MIRROR_VERSION);
+  c.put(READY_KEY, '1', READY_TTL);
 }
 function ensureSheets() {
   genTablePws();
@@ -165,11 +205,19 @@ function genTablePws() {
 
 /* ---------- 읽기 경로(시트 접근 없음) ---------- */
 function getState() {
+  /* 캐시(SN_VIEW) 한 항목만 읽는다. 있으면 속성 읽기 0회로 바로 반환. */
+  const hit = cache().get(VIEW_KEY);
+  if (hit) { try { return JSON.parse(hit); } catch (x) { /* 캐시 깨졌으면 아래로 */ } }
   ensureInit();
-  const m = stateMap();
+  return buildView();
+}
+/* 속성에서 화면 응답을 만들고 캐시에 넣는다 (속성은 getProperties 한 번으로 모읍니다) */
+function buildView() {
+  const all = propsAll();
+  const m = stateMapFrom(all);
   const teams = String(m.teams || '1팀|2팀|3팀|4팀|5팀').split('|');
   const songs = String(m.songs || '||||').split('|');
-  const v = mirrorV();
+  const v = mirrorVFrom(all);
   const counts = teams.map(() => 0);
   Object.keys(v.tables || {}).forEach(t => {
     const team = Number(v.tables[t]);
@@ -180,15 +228,21 @@ function getState() {
   const q = m.question ? JSON.parse(m.question) : null;
   let ao = [];
   if (q) {
-    const mq = mirrorQ();
+    const mq = mirrorQFrom(all);
     if (String(mq.qid) === String(q.id)) ao = (mq.items || []).map(it => Number(it.table));
   }
-  return {
+  const view = {
     ok: true, mode: parts[0] || 'idle', closed: parts[1] !== 'open', question: q,
     teams: teams.map((t, i) => ({ name: t, song: songs[i] || '' })),
     votes: counts, voteCount: Number(v.count || 0),
     answerOrder: ao, highlightTeam: String(m.highlightTeam || '')
   };
+  try { cache().put(VIEW_KEY, JSON.stringify(view), VIEW_TTL); } catch (x) { /* 캐시 실패는 무시 */ }
+  return view;
+}
+/* 상태를 바꾼 뒤에는 캐시를 즉시 다시 만들어 낡은 값이 나가지 않게 한다 */
+function refreshView() {
+  try { return buildView(); } catch (x) { return null; }
 }
 
 /* ---------- 쓰기 경로(중복 확인은 미러, 기록은 시트 + 미러) ---------- */
@@ -207,6 +261,8 @@ function vote(b) {
     v.count = Object.keys(v.tables).length;
     v.v = MIRROR_VERSION;
     propSetJson('SN_MIRROR_V', v);
+    /* 락 안에서 화면 응답도 즉시 갱신 → 다음 getState 가 이 표를 바로 보여준다 */
+    refreshView();
   } finally { lock.releaseLock(); }
   /* 원본 기록은 시트에 남긴다(사람이 확인할 수 있는 기록) */
   try { sh('votes').appendRow([new Date(), b.table, b.team]); } catch (x) {}
@@ -229,6 +285,8 @@ function quizAnswer(b) {
     mq.items.push({ table: table, answer: b.answer, ts: Date.now() });
     mq.v = MIRROR_VERSION;
     propSetJson('SN_MIRROR_Q', mq);
+    /* 락 안에서 화면 응답 갱신 (투표 직후 바로 보임) */
+    refreshView();
   } finally { lock.releaseLock(); }
   try { sh('quiz').appendRow([new Date(), b.table, b.qid, b.answer]); } catch (x) {}
   return { ok: true };
@@ -241,6 +299,7 @@ function setMode(b) {
   const ov = String(b.open).toLowerCase();
   const key = String(b.mode) + (ov === 'true' || ov === '1' || ov === 'yes' ? '_open' : '_closed');
   setState('mode', key);
+  refreshView();
   return { ok: true, mode: key };
 }
 function nextQuestion(b) {
@@ -256,6 +315,7 @@ function nextQuestion(b) {
   setState('question', JSON.stringify(question));
   setState('mode', 'quiz_open');
   resetQuizMirror(question.id);
+  refreshView();
   return { ok: true, question };
 }
 function askQuestion(b) {
@@ -269,6 +329,7 @@ function askQuestion(b) {
   setState('question', JSON.stringify(question));
   setState('mode', 'quiz_open');
   resetQuizMirror(question.id);
+  refreshView();
   return { ok: true, question };
 }
 function resetQuizMirror(qid) {
@@ -291,6 +352,7 @@ function setTeams(b) {
   ensureInit();
   if (String(b.pin) !== String(getPinValue())) return { ok: false, error: 'auth' };
   setState('teams', b.teams); setState('songs', b.songs || '');
+  refreshView();
   return { ok: true };
 }
 function seedDemo(b) {
@@ -317,6 +379,7 @@ function seedDemo(b) {
   /* 미러도 같이 초기화 */
   propSetJson('SN_MIRROR_V', { v: MIRROR_VERSION, tables: {}, count: 0 });
   propSetJson('SN_MIRROR_Q', { v: MIRROR_VERSION, qid: '', items: [] });
+  refreshView();
   return { ok: true, quizCount: demo.length };
 }
 
@@ -365,5 +428,6 @@ function highlightTeam(b) {
   ensureInit();
   if (String(b.pin) !== String(getPinValue())) return { ok: false, error: 'auth' };
   setState('highlightTeam', String(b.team || ''));
+  refreshView();
   return { ok: true, team: String(b.team || '') };
 }
