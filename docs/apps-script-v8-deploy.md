@@ -47,10 +47,22 @@
 - 속성 읽기는 v10-final 기준 **요청당 0회**(캐시 1회) → 속성 한도에서는 자유입니다.
 - **'하루 90분 / 6시간'은 웹앱 요청 한도가 아닙니다.** 공식 표에서 이 값의 행 이름은 `Triggers total runtime`(시간·이벤트 트리거로 도는 실행)입니다.
   우리 서버는 트리거가 아니라 웹앱(doGet) 요청으로만 돌고, 웹앱 요청의 일일 총 실행시간은 표에 수치가 없습니다.
-  또 726ms 는 미얀마→Google 왕복 시간이라 서버가 실제로 계산한 시간은 이보다 훨씬 짧습니다(캐시 1회 읽기).
-  그래서 "개인 계정이면 불가능"·"56분 만에 소진" 같은 계산은 근거가 없습니다. 실제 위험은 리허설(12/19)에서 40대로 확인합니다.
+  또 726ms 는 미얀마→Google 왕복 시간이라 서버가 실제로 계산한 시간은 이보다 훨씬 짧습니다
+  (실서버 `?action=selftest` 의 `readMsAvg` = **65ms**).
+  그래서 "개인 계정이면 불가능"·"56분 만에 소진" 같은 계산은 근거가 없습니다.
+- **실제로 걸리는 부하 (실서버 실측 · 2026-12-09)**
+  | 항목 | 실측/계산 | 문서화된 한도 | 여유 |
+  |---|---|---|---|
+  | Properties read/write | 3,000회/4시간 (캐시 5초 만료로 전역 재구축 2,880 + 쓰기 120) | 50,000/일(개인) · 500,000/일(Workspace) | **6% ✅** |
+  | Script runtime | 건당 0.065초 | 6분/실행 | 0.02% ✅ |
+  | 동시 실행 | 40대가 한꺼번에 호출 → 오류 0건 | 30/user | ✅ |
+  - 실서버 40대 동시 부하: **160회 요청 · 성공 160 · 오류 0 · 할당량 초과 0건** · 지연 p50 740ms / p95 1014ms
+  - 재현 도구: `node tools/load-test-live.js --phones 40` (읽기 전용, 상태 불변) · `node tools/apps-script-runtime-quota.js --server-ms 65`
+- **정정 기록**: 이전 배포 안내에 "428%·56분 만에 한도 소진"·"개인 계정이면 행사 불가"를 적었으나,
+  위 두 단계(트리거 한도 오인용 + 왕복 시간을 서버 소모로 계산)가 모두 잘못된 전제였습니다. 철회합니다.
 - 참석자 폰 폴링은 **5초 + 0~1.5초**로 유지합니다. 대기 60초로 늦추면 '투표 열기'·'문제 출제' 후 폰이 최대 1분 늦게 바뀌고,
   퀴즈 '빠른 제출' 순위가 폴링 타이밍 운에 좌우됩니다.
+- **계정 유형(개인/Workspace)은 알아 두면 좋지만 리허설을 막는 요소는 아닙니다.** 리허설(12/19)에서 40대로 실측하면 확정됩니다.
 
 ## v8-mirror(운영 중) 와 v10-final(배포본) 의 차이 — 정확한 목록
 
@@ -75,7 +87,11 @@
 ## 검증
 
 ```
-node tools/apps-script-harness.js       # 35/35 (getState 1회당 시트 0 · 속성 0)
-node tools/test-v9-concurrency.js       # 13/13 (동시 쓰기 · 표 비밀번호)
-node tools/poll-quota-check.js          # 폴링 부하 ↔ 하루 한도 산출
+node tools/apps-script-harness.js       # 42/42 (getState 1회당 시트 0 · 속성 0 · 득표수 숨김 · votedTables)
+node tools/test-v9-concurrency.js       # 14/14 (동시 쓰기 · 표 비밀번호 · 득표수 숨김)
+node tools/poll-quota-check.js          # 속성/캐시 읽기 한도 산출
+node tools/apps-script-runtime-quota.js --server-ms 65   # 서버 실행시간 기준 부하 (트리거 한도 아님)
+node tools/verify-live-hidden.js        # 27/27 실서버 (득표수 비공개 · 미투표 테이블)
+node tools/load-test-live.js --phones 40                # 실서버 40대 동시 부하 (오류 0 확인)
+python3 tests/ui_flow_test.py           # 43/43 실제 화면 흐름
 ```
