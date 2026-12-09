@@ -91,7 +91,7 @@ function modeLabel(st){
   return s;
 }
 const ERR_TEXT = {auth:'PIN이 맞지 않습니다', network:'서버에 연결하지 못했습니다', timeout:'서버 응답이 늦습니다',
-  'no question':'그 문제를 찾지 못했습니다', 'no questions':'등록된 문제가 없습니다'};
+  'no question':'그 문제를 찾지 못했습니다', 'old server':'서버가 아직 옛 버전입니다 — Apps Script에 새 버전(v11-qedit)을 배포해 주세요', 'no questions':'등록된 문제가 없습니다'};
 function errText(r){ return ERR_TEXT[r && r.error] || (r && r.error) || '알 수 없는 오류'; }
 function h(tag, attrs, html){
   const el = document.createElement(tag);
@@ -785,10 +785,12 @@ function qeRender(){
 }
 async function qeSend(action, params, okMsg){
   QE.busy = true; qeRender();
-  const r = await call(action, Object.assign({pin:A.pin}, params));
+  let r = await call(action, Object.assign({pin:A.pin}, params));
   QE.busy = false;
+  // 문제 편집을 모르는 옛 서버(v10 이하)는 모르는 요청에도 ok 만 돌려준다 → 저장된 척하지 않게 막는다
+  if(r.ok && !Array.isArray(r.questions)) r = {ok:false, error:'old server'};
   if(r.ok){
-    if(Array.isArray(r.questions)) adminSetQuestions(r.questions); else await adminLoadQuestions();
+    adminSetQuestions(r.questions);
     if(okMsg) toast(okMsg);
   } else {
     if(r.error==='auth') sessionStorage.removeItem(ADMIN_KEY);

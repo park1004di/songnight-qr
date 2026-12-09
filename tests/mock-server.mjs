@@ -10,7 +10,7 @@ function seed(){
 seed(); pws={}; for(let n=1;n<=40;n++) pws[n]=String(1000+n*7);
 const Q=r=>({id:r[0],idx:r[1],type:r[2],text:r[3],options:String(r[4]).split('|'),answer:r[5],answerText:String(r[6]||r[5])});
 const auth=b=>String(b.pin)===S.pin;
-let qSeq=1, failNext='', failLeft=0;
+let qSeq=1, failNext='', failLeft=0, oldServer=false;
 const reidx=()=>questions.forEach((r,i)=>{r[1]=i+1});
 const qc=x=>String(x??'').replace(/[\r\n\t]+/g,' ').trim();
 function qValidate(it){ if(!it||typeof it!=='object')return{error:'bad item'}; const type=it.type==='dt'?'dt':it.type==='mc'?'mc':''; if(!type)return{error:'문제 종류(객관식/주관식)를 골라 주세요'};
@@ -21,6 +21,7 @@ function qValidate(it){ if(!it||typeof it!=='object')return{error:'bad item'}; c
 function getState(){ const teams=S.teams.split('|'),songs=S.songs.split('|'); const p=S.mode.split('_'); const q=S.question?JSON.parse(S.question):null;
   return {ok:true,mode:p[0],closed:p[1]!=='open',question:q,teams:teams.map((t,i)=>({name:t,song:songs[i]||''})),votes:p[0]==='result'?teams.map((_,i)=>votes.filter(v=>String(v.team)===String(i)).length):[],voteCount:votes.length,votedTables:votes.map(v=>+v.table).sort((a,b)=>a-b),answerOrder:q?quiz.filter(x=>x.qid===q.id).sort((a,b)=>a.ts-b.ts).map(x=>+x.table):[],answers:(q&&p[0]==='quiz'&&p[1]!=='open')?quiz.filter(x=>x.qid===q.id).sort((a,b)=>a.ts-b.ts).map(x=>({table:+x.table,answer:q.type==='mc'?+x.answer:String(x.answer),ts:x.ts})):[],highlightTeam:S.highlightTeam}; }
 function act(a,b){
+  if(oldServer&&/^(save|delete|move)Question$/.test(a)) return {ok:true,mode:'ready'};
   if(failNext&&a===failNext){ if(--failLeft<=0) failNext=''; return {ok:false,error:'Exception: 테스트용 실패'}; }
   switch(a){
     case 'getState': return getState();
@@ -44,6 +45,7 @@ function act(a,b){
     case 'deleteQuestion': { if(!auth(b))return{ok:false,error:'auth'}; const at=questions.findIndex(r=>r[0]===String(b.qid)); if(at>=0)questions.splice(at,1); reidx(); return{ok:true,questions:questions.map(Q)}; }
     case 'moveQuestion': { if(!auth(b))return{ok:false,error:'auth'}; const at=questions.findIndex(r=>r[0]===String(b.qid)); if(at<0)return{ok:false,error:'no question'};
       let to=b.to!==undefined&&b.to!==''?(+b.to)-1:at+((+b.dir)<0?-1:1); to=Math.max(0,Math.min(questions.length-1,to)); const r=questions.splice(at,1)[0]; questions.splice(to,0,r); reidx(); return{ok:true,questions:questions.map(Q)}; }
+    case '__oldServer': oldServer=String(b.q)==='1'; return{ok:true};
     case '__failNext': failNext=String(b.q||''); failLeft=+(b.list||3); return{ok:true};
     case 'seedDemo': if(!auth(b))return{ok:false,error:'auth'}; seed(); return{ok:true,quizCount:7};
     default: return {ok:true,mode:'ready'};

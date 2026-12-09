@@ -98,6 +98,12 @@ with sync_playwright() as p:
     chk(qlist()[7]['text']=='양곤에서 가장 큰 불탑은?','실패 시 서버 그대로')
     if SHOTS: adm.screenshot(path=f'{SHOTS}/qe_save_error.png',full_page=True)
     api('__failNext',q='')
+    # 옛 서버(편집 미지원)는 ok 만 돌려줌 → 저장된 척하지 않고 배포 안내
+    api('__oldServer',q='1')
+    adm.click('[data-testid=qe-save]')
+    chk(wait_text(adm,'[data-testid=qe-err]','v11-qedit',8000),'옛 서버면 새 버전 배포 안내')
+    chk(adm.input_value('[data-testid=qe-text]')=='양곤의 대표 불탑은?','옛 서버여도 입력 유지')
+    api('__oldServer',q='0')
     adm.click('[data-testid=qe-save]')
     chk(wait_text(adm,'[data-testid=qe-row-8]','양곤의 대표 불탑은?',8000),'수정 저장 후 목록 반영')
     q8=qlist()[7]; chk(q8['text']=='양곤의 대표 불탑은?' and int(q8['answer'])==1 and len(qlist())==9,'서버에 수정 반영(같은 자리)')
