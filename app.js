@@ -91,7 +91,7 @@ function modeLabel(st){
   return s;
 }
 const ERR_TEXT = {auth:'PIN이 맞지 않습니다', network:'서버에 연결하지 못했습니다', timeout:'서버 응답이 늦습니다',
-  'no question':'그 문제를 찾지 못했습니다', 'old server':'서버가 아직 옛 버전입니다 — Apps Script에 새 버전(v11-qedit)을 배포해 주세요', 'no questions':'등록된 문제가 없습니다'};
+  'no question':'그 문제를 찾지 못했습니다', 'old server':'서버가 아직 옛 버전입니다 — Apps Script에 최신 서버 파일을 붙여넣고 새 버전으로 배포해 주세요', 'no questions':'등록된 문제가 없습니다'};
 function errText(r){ return ERR_TEXT[r && r.error] || (r && r.error) || '알 수 없는 오류'; }
 function h(tag, attrs, html){
   const el = document.createElement(tag);
