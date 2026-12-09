@@ -43,9 +43,12 @@ function doGet(e) {
   const action = p.action || '';
   let body = {};
   if (p.d) { try { body = JSON.parse(decodeURIComponent(p.d)); } catch (x) {} }
-  Object.assign(body, {
-    table: p.table, team: p.team, qid: p.qid, answer: p.answer,
-    pin: p.pin, mode: p.mode, open: p.open, q: p.q
+  /* 값이 있는 쿼리 파라미터는 전부 받는다.
+     - pw·teams·songs 처럼 d= 에만 들어가는 값이 있어도 그대로 전달되게 한다.
+     - 값이 없는(undefined) 파라미터로 본문 값을 지우지 않는다. */
+  Object.keys(p || {}).forEach(function (k) {
+    if (k === 'd' || k === 'action') return;
+    if (p[k] !== undefined && p[k] !== '') body[k] = p[k];
   });
   try {
     switch (action) {
@@ -62,7 +65,7 @@ function doGet(e) {
       case 'listQuestions': return json(listQuestions(body));
       case 'askQuestion': return json(withLock(() => askQuestion(body)));
       case 'highlight': return json(withLock(() => highlightTeam(body)));
-      case 'version': return json({ ok: true, version: MIRROR_VERSION + '-mirror' });
+      case 'version': return json({ ok: true, version: 'v9-cache' });   // 배포 확인용 표기(캐시판)
       default: return json({ ok: true, mode: 'ready' });
     }
   } catch (err) {
