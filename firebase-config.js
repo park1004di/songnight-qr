@@ -18,10 +18,10 @@ window.SongNightConfig = {
      - 새 콘솔 기본값: https://<projectId>-default-rtdb.<region>.firebasedatabase.app
      - 구버전:            https://<projectId>.firebaseio.com
      - 로컬 에뮬레이터:    http://127.0.0.1:9000?ns=<projectId> */
-  baseUrl: "https://songnight-qr-default-rtdb.firebaseio.com",
+  baseUrl: "https://songnyunhae2026-default-rtdb.asia-southeast1.firebasedatabase.app",
 
   /* Firebase 프로젝트 ID (콘솔 > 프로젝트 설정) */
-  projectId: "songnight-qr",
+  projectId: "songnyunhae2026",
 
   /* Web API 키 — RTDB REST 호출 시 ?auth= 또는 Authorization 헤더로 사용.
      보안 규칙이 권한을 관리하므로 키가 노출되어도 쓰기가 막힙니다.

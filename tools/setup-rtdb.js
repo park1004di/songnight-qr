@@ -11,11 +11,13 @@
      4) 시드 데이터 적재 (PUT /.json — 콘솔 Import JSON 과 동일 효과)
      5) firebase-config.js 에 baseUrl 반영
      6) 실서버 검증 실행 (verify-firebase.js 42항목 + verify-acceptance.js 67항목)
-     7) 검증 통과 시 config.js 의 BACKEND=firebase 로 전환 + 커밋
+     7) 기본값은 유지(Apps Script). 현장 통신 확인 후 전환이 필요할 때만
+        --switch-firebase 를 붙이면 config.js 의 BACKEND=firebase 로 바뀐다 + 커밋
 
    사용법:
      node tools/setup-rtdb.mjs --key /path/to/service-account.json [--pin 1226]
                             [--db <DB URL>] [--no-verify] [--no-commit] [--dry-run]
+                            [--switch-firebase]
 
    주의: 키는 절대 저장소에 커밋하지 않는다(.gitignore 대상).
    ============================================================ */
@@ -41,6 +43,7 @@ const DB_OVERRIDE = arg('db', null);
 const DRY = flag('--dry-run');
 const NO_VERIFY = flag('--no-verify');
 const NO_COMMIT = flag('--no-commit');
+const SWITCH = flag('--switch-firebase');
 const LOCATION = String(arg('location', 'asia-southeast1'));
 
 function b64url(buf) {
@@ -65,7 +68,14 @@ function makeJwt(sa, scope) {
 }
 
 async function accessToken(sa) {
-  const scope = 'https://www.googleapis.com/auth/firebase.database https://www.googleapis.com/auth/cloud-platform';
+  /* RTDB 는 이 스코프 조합의 토큰만 관리자(규칙 우회)로 인정한다.
+     (firebase.database 단독이나 ?auth= 쿼리 방식은 'Unauthorized request.' 로 막힌다) */
+  const scope = [
+    'email', 'openid',
+    'https://www.googleapis.com/auth/cloudplatformprojects.readonly',
+    'https://www.googleapis.com/auth/firebase',
+    'https://www.googleapis.com/auth/cloud-platform'
+  ].join(' ');
   const assertion = makeJwt(sa, scope);
   const r = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST',
@@ -101,7 +111,7 @@ async function createInstance(token, projectId, location) {
 async function waitReady(dbUrl, token, tries = 20) {
   for (let i = 0; i < tries; i++) {
     try {
-      const r = await fetch(`${dbUrl}/.json?shallow=true&auth=${encodeURIComponent(token)}`);
+      const r = await fetch(`${dbUrl}/.json?shallow=true`, { headers: { Authorization: 'Bearer ' + token } });
       if (r.ok) return true;
     } catch (e) { /* 아직 준비 안 됨 */ }
     await new Promise(res => setTimeout(res, 3000));
@@ -128,11 +138,14 @@ async function discoverDbUrl(token, projectId) {
     `https://${projectId}.firebaseio.com`,
     `https://${projectId}-default-rtdb.us-central1.firebasedatabase.app`,
     `https://${projectId}-default-rtdb.asia-northeast-2.firebasedatabase.app`,
-    `https://${projectId}-default-rtdb.asia-southeast1.firebasedatabase.app`
+    `https://${projectId}-default-rtdb.asia-southeast1.firebasedatabase.app`,
+    `https://${projectId}-default-rtdb.asia-southeast1.firebasedatabase.app`,
+    `https://${projectId}-default-rtdb.asia-northeast2.firebasedatabase.app`,
+    `https://${projectId}-default-rtdb.europe-west1.firebasedatabase.app`
   ];
   for (const c of candidates) {
     try {
-      const r = await fetch(`${c}/.json?shallow=true&auth=${encodeURIComponent(token)}`);
+      const r = await fetch(`${c}/.json?shallow=true`, { headers: { Authorization: 'Bearer ' + token } });
       if (r.ok) return { url: c, source: '후보 주소 확인' };
     } catch (e) { /* 다음 후보 */ }
   }
@@ -146,10 +159,10 @@ async function discoverDbUrl(token, projectId) {
 }
 
 async function putJson(base, token, pathname, body) {
-  const url = `${base}/${pathname}.json?auth=${encodeURIComponent(token)}`;
+  const url = `${base}/${pathname}.json`;
   const r = await fetch(url, {
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
     body: JSON.stringify(body)
   });
   const text = await r.text();
@@ -164,9 +177,10 @@ function updateConfig(dbUrl, enable) {
   fs.writeFileSync(p, s, 'utf8');
 
   /* 백엔드 전환 스위치는 config.js 의 CONFIG.BACKEND 한 곳에서 한다.
-     ('firebase' 면 Firebase RTDB 모드, 아니면 기존 Apps Script 모드) */
+     ('firebase' 면 Firebase RTDB 모드, 아니면 기존 Apps Script 모드)
+     enable === null 이면 스위치는 건드리지 않는다(기본값 유지). */
   const c = path.join(ROOT, 'config.js');
-  if (fs.existsSync(c)) {
+  if (fs.existsSync(c) && enable !== null) {
     let cs = fs.readFileSync(c, 'utf8');
     cs = cs.replace(/(BACKEND:\s*")[^"]*(")/, '$1' + (enable ? 'firebase' : 'appsscript') + '$2');
     fs.writeFileSync(c, cs, 'utf8');
@@ -234,14 +248,21 @@ if (require.main !== module) {
       });
       console.log(out.split('\n').map(l => '  ' + l).join('\n'));
     });
-    console.log('▶ 검증 통과 — config.js 의 BACKEND 를 firebase 로 전환');
-    updateConfig(db.url, true);
+    if (SWITCH) {
+      console.log('▶ 검증 통과 — config.js 의 BACKEND 를 firebase 로 전환');
+      updateConfig(db.url, true);
+    } else {
+      console.log('▶ 검증 통과 — 기본값 유지(Apps Script). 현장 통신 확인 뒤 --switch-firebase 로 전환');
+      updateConfig(db.url, null);
+    }
   }
 
   if (!NO_COMMIT) {
     console.log('▶ 커밋');
     execFileSync('git', ['add', 'firebase-config.js', 'config.js'], { cwd: ROOT });
-    execFileSync('git', ['commit', '-m', 'feat: Firebase RTDB 실서버 연결(baseUrl 반영, Firebase 모드 ON)'], { cwd: ROOT, stdio: 'inherit' });
+    execFileSync('git', ['commit', '-m', SWITCH
+      ? 'feat: Firebase RTDB 실서버 연결(baseUrl 반영, Firebase 모드 ON)'
+      : 'feat: Firebase RTDB 실서버 연결(baseUrl 반영, 기본값 Apps Script 유지)'], { cwd: ROOT, stdio: 'inherit' });
     console.log('  로컬 커밋 완료. push 는 GitHub 연결 상태에 따라 진행합니다.');
   }
 
