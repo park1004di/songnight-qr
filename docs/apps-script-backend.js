@@ -53,15 +53,15 @@ function doGet(e) {
       case 'vote': return json(vote(body));
       case 'quizAnswer': return json(quizAnswer(body));
       case 'adminLogin': return json({ ok: String(body.pin) === String(getPinValue()) });
-      case 'setMode': return json(setMode(body));
-      case 'nextQuestion': return json(nextQuestion(body));
-      case 'setTeams': return json(setTeams(body));
-      case 'seedDemo': return json(seedDemo(body));
+      case 'setMode': return json(withLock(() => setMode(body)));
+      case 'nextQuestion': return json(withLock(() => nextQuestion(body)));
+      case 'setTeams': return json(withLock(() => setTeams(body)));
+      case 'seedDemo': return json(withLock(() => seedDemo(body)));
       case 'tableLogin': return json(tableLogin(body));
       case 'listTablePws': return json(listTablePws(body));
       case 'listQuestions': return json(listQuestions(body));
-      case 'askQuestion': return json(askQuestion(body));
-      case 'highlight': return json(highlightTeam(body));
+      case 'askQuestion': return json(withLock(() => askQuestion(body)));
+      case 'highlight': return json(withLock(() => highlightTeam(body)));
       case 'version': return json({ ok: true, version: MIRROR_VERSION + '-mirror' });
       default: return json({ ok: true, mode: 'ready' });
     }
@@ -70,6 +70,14 @@ function doGet(e) {
   }
 }
 function doPost(e) { return doGet(e); }
+/* 관리자 쓰기도 투표·정답과 같은 스크립트 락 안에서 한다.
+   락이 없으면 "투표의 화면 재생성(옛 상태)"이 "관리자 모드 전환의 화면 재생성(새 상태)"보다
+   늦게 캐시에 들어가, 마감했는데 화면이 열린 상태로 남는 일이 생길 수 있다. */
+function withLock(fn) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try { return fn(); } finally { lock.releaseLock(); }
+}
 function json(o) {
   return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
 }
@@ -97,7 +105,7 @@ function propJsonFrom(all, k, def) {
 function cache() { return CacheService.getScriptCache(); }
 const VIEW_KEY = 'SN_VIEW';     // 완성된 getState 응답(JSON)
 const READY_KEY = 'SN_READY';   // 초기화 완료 표시
-const VIEW_TTL = 300;           // 5분
+const VIEW_TTL = 60;            // 1분 — 만에 하나 낡은 값이 들어가도 1분 안에 저절로 바로잡힌다(재구축은 시간당 최대 60회)
 const READY_TTL = 3600;         // 1시간
 
 /* ---------- 시트 ---------- */

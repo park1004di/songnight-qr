@@ -230,7 +230,7 @@ function runSuite(file) {
   const perCall = propReads / 20;                                        // 캐시 상태 기준
   const perHour = Math.round(callsPerHour * perCall);
   console.log(`  시간당 getState 호출 ≈ ${callsPerHour.toLocaleString()}회 (참가자40×6초 + 관리자×3초 + 스크린×2초)`);
-  const rebuilds = Math.ceil(3600 / 300);   // 캐시 만료(5분)로 인한 재구축 횟수
+  const rebuilds = Math.ceil(3600 / 60);    // 캐시 만료(1분)로 인한 재구축 횟수
   console.log(`  호출당 속성 읽기 ${perCall}회 → 시간당 속성 읽기 ≈ ${perHour.toLocaleString()}회`);
   console.log(`  (캐시 만료 재구축 포함: 시간당 최대 ${rebuilds}회 × 속성 읽기 1회 = ${rebuilds}회 추가)`);
   check('시간당 속성 읽기가 할당량(50,000/일) 안에 든다', (perHour + rebuilds) <= 50000, (perHour + rebuilds).toLocaleString() + '회/시');
