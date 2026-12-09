@@ -135,7 +135,7 @@ function tableGate(tableNo, msg){
     const r = await call('tableLogin', {table:tableNo, pw});
     btn.disabled = false; btn.textContent = '참여하기';
     if(!r.ok){
-      err.textContent = (r.error==='network'||r.error==='timeout') ? '연결이 늦습니다. 다시 눌러 주세요' : '비밀번호가 맞지 않습니다';
+      err.textContent = (r.error==='network'||r.error==='timeout'||r.error==='unavailable') ? '연결이 늦습니다. 다시 눌러 주세요' : '비밀번호가 맞지 않습니다';
       return;
     }
     localStorage.setItem(PW_KEY(tableNo), pw);
@@ -152,7 +152,7 @@ async function attendee(tableNo){
     // QR에 들어 있는 비밀번호도 서버에서 한 번 확인한다(틀린 QR이면 입력 화면으로).
     const r = await call('tableLogin', {table:tableNo, pw:urlPw});
     if(r.ok) localStorage.setItem(PW_KEY(tableNo), urlPw);
-    else if(r.error!=='network' && r.error!=='timeout'){ tableGate(tableNo, 'QR의 비밀번호가 맞지 않습니다. 직접 입력해 주세요'); return; }
+    else if(r.error!=='network' && r.error!=='timeout' && r.error!=='unavailable'){ tableGate(tableNo, 'QR의 비밀번호가 맞지 않습니다. 직접 입력해 주세요'); return; }
     else localStorage.setItem(PW_KEY(tableNo), urlPw);
   }
   if(tablePw(tableNo)){ startGuest(tableNo); return; }
