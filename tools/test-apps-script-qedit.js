@@ -43,7 +43,7 @@ const PIN = '1226';
 sheet('tablepw').appendRow(['table', 'pw']); for (let n = 1; n <= 40; n++) sheet('tablepw').appendRow([n, String(1000 + n * 7)]);
 
 console.log('파일: ' + SRC);
-ok('version v12', call('version').version === 'v12', call('version').version);
+ok('version v11 이상(문제 편집 포함)', /^v(1[1-9]|[2-9]\d)(-|$)/.test(call('version').version), call('version').version);
 ok('seedDemo 7문제', call('seedDemo', { pin: PIN }).quizCount === 7);
 let r = call('saveQuestion', { pin: '0000', item: { type: 'dt', text: 'x', answer: 'y' } });
 ok('PIN 틀리면 거부', r.ok === false && r.error === 'auth');

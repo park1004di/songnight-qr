@@ -29,7 +29,14 @@
 | `quiz` | **false** | 퀴즈 문제 화면 | 문제 풀이 |
 | `quiz` | **true** | 정답 공개 화면 | "답 입력이 마감되었습니다" |
 | `transit` | — | 준비영상(전환) 화면 | 대기 안내 |
-| `result` | — | **최종 결과** — 여기서만 득표수 공개 | "결과 발표 중" |
+| `result` | — | **최종 결과** — 득표수·심사 합산 순위표(`final`) 공개 | "결과 발표 중" |
+| `winner` | — | **우승자(가왕) 화면** — 1위 이름·곡·부상(`prize`), 공동 1위면 모두 | "결과 발표 중" |
+
+### 심사위원 점수 합산 (서버 v13)
+- 관리자: `setJudgeScores {pin, scores:[0~100|'' ×팀수], voteWeight:0~100 정수, prize}` (부분 저장 가능), `getJudge {pin}` → `{judge:{scores,weights:{vote,judge},prize}, preview}` — preview(미리 계산)는 투표가 열려 있지 않을 때만.
+- `getState` 는 `mode` 가 `result`/`winner` 일 때만 `final:[{i,team,song,votes,votePts,judge,judgePts,total,rank}]`, `weights`, `prize` 를 담는다. 그 밖의 모드에선 필드 자체가 없다.
+- 계산: 투표점수 = 득표 ÷ 최다 득표 × 투표비율(표 0이면 0), 심사점수 = 심사 ÷ 100 × (100-투표비율), 합계 100점. 각 값 소수 첫째 자리 반올림. 동점이면 심사점수 높은 팀 우선, 그래도 같으면 공동 순위(다음 순위는 건너뜀). 심사 빈 칸은 0점.
+- 초기화(seedDemo) 때 심사 점수 비움·비율 50·부상 기본값, setTeams 로 팀 수가 바뀌면 길이 맞춤.
 
 > `songmain` / `quizmain` 에서는 **투표·퀴즈 제출 API 가 전부 거부**됩니다(`error: 'closed'`).
 > 실서버 확인: `songmain` 중 vote → `closed`, `quizmain` 중 quizAnswer → `closed`.

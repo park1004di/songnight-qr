@@ -55,7 +55,7 @@ sheet('tablepw').appendRow(['table', 'pw']);
 for (let n = 1; n <= 40; n++) sheet('tablepw').appendRow([n, pwOf(n)]);
 
 console.log('파일: ' + SRC);
-ok('version v12', call('version').version === 'v12', call('version').version);
+ok('version v12 이상(답안 공개 포함)', /^v(1[2-9]|[2-9]\d)(-|$)/.test(call('version').version), call('version').version);
 ok('seedDemo 7문제', call('seedDemo', { pin: PIN }).quizCount === 7);
 
 /* ---------- 객관식(q1, 정답 3) ---------- */
@@ -124,7 +124,7 @@ ok('문제 고쳐도 답안은 그대로(1건)', st.answers.length === 1 && st.a
 
 /* ---------- 자체 점검 ---------- */
 const stt = call('selftest', {});
-ok('selftest 통과', stt.ok === true && stt.version === 'v12', JSON.stringify(stt.checks || stt).slice(0, 200));
+ok('selftest 통과', stt.ok === true && stt.version === call('version').version, JSON.stringify(stt.checks || stt).slice(0, 200));
 ok('selftest 답안 규칙 항목 있음', (stt.checks || []).some(c => String(c.name).indexOf('답안') >= 0));
 
 console.log(`\n결과: ${pass} 통과 / ${fail} 실패`);

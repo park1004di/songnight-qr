@@ -373,3 +373,90 @@ body.admin .btn.qe-small{margin:2px 0 0;padding:10px;font-size:15px;max-width:no
 body.admin .qe-btns .btn{margin:0;max-width:none}
 .qe-form .err{margin-top:0}
 @media (max-width:480px){ .q-head{flex-direction:column;align-items:stretch} body.admin .btn.qe-open{width:100%} .qe-row{flex-wrap:wrap} .qe-acts{grid-template-columns:repeat(4,1fr);width:100%} }
+
+/* ===== 심사위원 점수 (관리자) ===== */
+.a-judge{margin-top:16px;padding:14px;border:1px solid var(--gold);border-radius:12px;background:rgba(0,0,0,.18)}
+.j-head{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:baseline;margin-bottom:8px}
+.j-head b{color:var(--gold2);font-size:17px}.j-step{font-size:13px;color:var(--cream);opacity:.85}
+.j-weights{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:4px 0 6px;font-weight:700}
+.j-weights input{width:70px;font:inherit;font-size:17px;font-weight:800;text-align:center;padding:6px;border-radius:8px;border:1px solid var(--gold);background:rgba(255,255,255,.1);color:#fff}
+.j-formula{font-size:13px;line-height:1.5}
+.j-rows{display:flex;flex-direction:column;gap:6px;margin:8px 0}
+.j-row{display:grid;grid-template-columns:26px 1fr 96px 18px;gap:8px;align-items:center;padding:6px 8px;border-radius:8px;background:rgba(255,255,255,.06)}
+.j-row .no{color:var(--gold2);font-weight:900;text-align:center}
+.j-row .nm{font-weight:700;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.j-row .nm small{display:block;font-weight:500;font-size:12px;color:var(--cream);opacity:.8;overflow:hidden;text-overflow:ellipsis}
+.j-row input{font:inherit;font-size:18px;font-weight:800;text-align:center;padding:7px 4px;border-radius:8px;border:1px solid var(--gold);background:rgba(255,255,255,.1);color:#fff;min-width:0;width:100%}
+.j-row em{font-style:normal;font-size:13px;color:var(--cream)}
+.j-prize{display:grid;grid-template-columns:auto 1fr;gap:8px;align-items:center;font-size:14px;margin:6px 0}
+.j-prize input{font:inherit;font-size:15px;padding:7px;border-radius:8px;border:1px solid var(--gold);background:rgba(255,255,255,.08);color:#fff;min-width:0}
+.a-judge .btn{max-width:none}
+.j-msg{min-height:20px;font-size:14px;margin:6px 0}.j-msg.ok{color:#9be29b}.j-msg.bad{color:#ffb4b4}
+.j-preview{margin:6px 0 10px;overflow-x:auto}
+.jp-h{font-size:13px;color:var(--gold2);margin-bottom:4px}
+.j-preview table{width:100%;border-collapse:collapse;font-size:13px}
+.j-preview th,.j-preview td{padding:5px 4px;border-bottom:1px solid rgba(212,175,94,.3);text-align:center;white-space:nowrap}
+.j-preview td:nth-child(2){text-align:left;white-space:normal}
+.j-preview tr.top td{color:var(--gold2);font-weight:800}
+.j-flow{display:grid;grid-template-columns:1fr 1fr;gap:8px}.j-flow .btn{margin-top:0}
+.j-flow [data-act=idle]{grid-column:1/-1}
+
+/* ===== 최종 결과(심사 합산) 스크린 ===== */
+.s-final{width:100%;max-width:1560px;display:flex;flex-direction:column;gap:1.2vh;margin-top:.6vh}
+.f-row{display:grid;grid-template-columns:10vh minmax(0,1.9fr) minmax(0,1fr) 14vh 14vh 14vh;align-items:center;gap:1.6vw;
+  font-size:3.8vh;font-weight:800;padding:1vh 1.6vw;border-radius:10px;border:1px solid rgba(212,175,94,.45);background:rgba(10,18,48,.45)}
+.f-row.f-head{font-size:2.4vh;font-weight:700;color:var(--gold2);background:none;border:0;padding:0 1.6vw;letter-spacing:.1vh}
+.f-row .nm{text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.f-row .nm small{font-size:.6em;font-weight:600;color:var(--cream);margin-left:.5em;opacity:.85}
+.f-row .sg{text-align:left;color:var(--cream);font-size:.78em;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.f-row .rk{color:var(--gold2);font-family:'Nanum Myeongjo','Noto Serif CJK KR',serif;white-space:nowrap}.f-row .rk small{font-size:.55em;margin-left:.1em}
+.f-row .pt{color:var(--cream);font-weight:700}
+.f-row .tot{color:var(--gold2);font-size:1.15em}
+.f-row.first{background:linear-gradient(90deg,rgba(212,175,94,.5),rgba(212,175,94,.18));border-color:var(--gold2);box-shadow:0 0 36px rgba(232,200,119,.5);
+  font-size:4.6vh;padding:1.4vh 1.6vw;animation:glow 2.4s ease-in-out infinite alternate}
+.f-row.first .tot{color:#fff6d0;text-shadow:0 0 1.4vh rgba(255,215,130,.9)}
+.s-final.dense{gap:.7vh}.s-final.dense .f-row{font-size:3vh;padding:.6vh 1.4vw}.s-final.dense .f-row.first{font-size:3.6vh}
+.s-final.dense2{gap:.4vh}.s-final.dense2 .f-row{font-size:2.5vh;padding:.4vh 1.2vw}.s-final.dense2 .f-row.first{font-size:3vh}
+.f-note{font-size:2.2vh!important;opacity:.8;margin-top:1.6vh}
+
+/* ===== 우승자(가왕) 스크린 ===== */
+.s-frame.winner{background:radial-gradient(ellipse at 50% 38%,#1f3168 0%,#0d1636 55%,#060b20 100%)}
+.s-frame.winner .s-inner{background:radial-gradient(ellipse at 50% 40%,rgba(232,200,119,.16),rgba(6,11,32,.2) 60%);justify-content:center}
+.w-rays{position:absolute;left:50%;top:40%;width:170vh;height:170vh;transform:translate(-50%,-50%);pointer-events:none;opacity:.22;
+  background:repeating-conic-gradient(from 0deg,rgba(255,220,140,.55) 0deg 4deg,transparent 4deg 18deg);
+  -webkit-mask-image:radial-gradient(circle,#000 0%,transparent 62%);mask-image:radial-gradient(circle,#000 0%,transparent 62%);
+  animation:raysSpin 60s linear infinite}
+@keyframes raysSpin{to{transform:translate(-50%,-50%) rotate(360deg)}}
+.w-dust{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.w-dust i{position:absolute;top:-3vh;width:.8vh;height:.8vh;border-radius:50%;
+  background:radial-gradient(circle,#fff6d6 0%,rgba(232,200,119,.8) 45%,rgba(232,200,119,0) 100%);animation:dustFall linear infinite;opacity:0}
+.w-dust i:nth-child(3n){width:.5vh;height:.5vh}.w-dust i:nth-child(4n){width:1.1vh;height:1.1vh}
+.w-dust i:nth-child(1){left:4%;animation-duration:11s;animation-delay:0s}.w-dust i:nth-child(2){left:10%;animation-duration:14s;animation-delay:3s}
+.w-dust i:nth-child(3){left:16%;animation-duration:9s;animation-delay:1.5s}.w-dust i:nth-child(4){left:22%;animation-duration:13s;animation-delay:6s}
+.w-dust i:nth-child(5){left:28%;animation-duration:10s;animation-delay:2s}.w-dust i:nth-child(6){left:34%;animation-duration:15s;animation-delay:4.5s}
+.w-dust i:nth-child(7){left:40%;animation-duration:12s;animation-delay:.8s}.w-dust i:nth-child(8){left:46%;animation-duration:9.5s;animation-delay:5s}
+.w-dust i:nth-child(9){left:52%;animation-duration:13.5s;animation-delay:2.6s}.w-dust i:nth-child(10){left:58%;animation-duration:11s;animation-delay:7s}
+.w-dust i:nth-child(11){left:64%;animation-duration:14.5s;animation-delay:1s}.w-dust i:nth-child(12){left:70%;animation-duration:10.5s;animation-delay:3.8s}
+.w-dust i:nth-child(13){left:76%;animation-duration:12.5s;animation-delay:6.2s}.w-dust i:nth-child(14){left:82%;animation-duration:9s;animation-delay:.3s}
+.w-dust i:nth-child(15){left:88%;animation-duration:15s;animation-delay:4s}.w-dust i:nth-child(16){left:94%;animation-duration:11.5s;animation-delay:2.2s}
+.w-dust i:nth-child(17){left:25%;animation-duration:16s;animation-delay:8s}.w-dust i:nth-child(18){left:73%;animation-duration:16s;animation-delay:9s}
+@keyframes dustFall{0%{transform:translate3d(0,0,0);opacity:0}10%{opacity:.95}85%{opacity:.7}100%{transform:translate3d(3vw,108vh,0);opacity:0}}
+.w-kick{position:relative;z-index:1;font-size:4vh;letter-spacing:.5vh}
+.w-crown{position:relative;z-index:1;font-size:11vh;line-height:1;margin:.6vh 0 0;filter:drop-shadow(0 0 2.4vh rgba(255,215,130,.85));animation:crownBob 3s ease-in-out infinite alternate}
+@keyframes crownBob{from{transform:translateY(0) scale(1)}to{transform:translateY(-1vh) scale(1.05)}}
+.w-title{position:relative;z-index:1;font-family:'Nanum Myeongjo','Noto Serif CJK KR',serif;font-weight:800;font-size:9vh;line-height:1.1;letter-spacing:2vh;padding-left:2vh;
+  background:linear-gradient(180deg,#fff7d6 0%,#f3d58a 38%,#b9862f 58%,#f6dc94 80%,#c99a44 100%);-webkit-background-clip:text;background-clip:text;color:transparent;
+  filter:drop-shadow(0 .4vh 0 #5a3d10) drop-shadow(0 .8vh 1.4vh rgba(0,0,0,.6))}
+.s-frame.winner .s-orn{position:relative;z-index:1}
+.w-people{position:relative;z-index:1;display:flex;justify-content:center;gap:6vw;width:100%;margin:1vh 0 2.4vh}
+.w-one{display:flex;flex-direction:column;align-items:center;min-width:0;max-width:100%}
+.w-name{font-family:'Nanum Myeongjo','Noto Serif CJK KR',serif;font-weight:800;font-size:17vh;line-height:1.05;color:#fff;white-space:nowrap;
+  text-shadow:0 .6vh 0 #8a6a25,0 1.2vh 3vh rgba(0,0,0,.7),0 0 6vh rgba(232,200,119,.55);animation:nameGlow 2.6s ease-in-out infinite alternate}
+@keyframes nameGlow{from{text-shadow:0 .6vh 0 #8a6a25,0 1.2vh 3vh rgba(0,0,0,.7),0 0 4vh rgba(232,200,119,.35)}to{text-shadow:0 .6vh 0 #8a6a25,0 1.2vh 3vh rgba(0,0,0,.7),0 0 9vh rgba(232,200,119,.8)}}
+.w-team{font-size:3.6vh;font-weight:700;color:var(--cream);margin-top:.6vh}
+.w-song{font-size:5.4vh;font-weight:800;color:var(--gold2);margin-top:1.4vh;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:80vw}
+.w-people.multi .w-name{font-size:11vh}.w-people.multi .w-song{font-size:4vh;max-width:42vw}.w-people.multi .w-team{font-size:2.8vh}
+.w-prize{position:relative;z-index:1;display:flex;align-items:center;gap:2vw;padding:1.6vh 4vw;border:2px solid var(--gold2);border-radius:999px;
+  background:linear-gradient(90deg,rgba(212,175,94,.12),rgba(212,175,94,.32),rgba(212,175,94,.12));box-shadow:0 0 4vh rgba(232,200,119,.35)}
+.w-prize small{font-size:3vh;font-weight:800;color:var(--navy);background:var(--gold2);border-radius:999px;padding:.4vh 1.6vw}
+.w-prize b{font-size:5vh;font-weight:900;color:#fff6d6;letter-spacing:.2vh}
+@media (prefers-reduced-motion:reduce){.w-rays,.w-dust i,.w-crown,.w-name,.f-row.first{animation:none}}

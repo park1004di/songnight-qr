@@ -1,10 +1,10 @@
 // Apps Script v7 동작을 흉내 내는 로컬 모의 서버 (GET 전용, 정적 파일도 제공)
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path';
 const ROOT = process.argv[2]; const PORT = +process.argv[3]||8787; const LAG = +(process.argv[4]||0);
-let S, votes, quiz, questions, pws;
+let S, votes, quiz, questions, pws, J;
 function seed(){
   S={mode:'idle_closed',question:'',pin:'1226',teams:'김철수(솔로몬 상점가)|박미영(양곤 한인교회 찬양팀)|이동현(플렉스패스 듀오)|최수진(한글학교 엄마합창단)|정대호(해병전우회 김영웅)',songs:'내 사랑 내 고향|하늘을 달리다|아로요|그리움의 약속|아 버지',highlightTeam:''};
-  votes=[]; quiz=[];
+  votes=[]; quiz=[]; J={scores:[],vw:50,prize:''};
   questions=[['q1',1,'mc','미얀마의 옛 수도가 아닌 것은?','양곤|만달레이|바간|네피도',3,'정답은 "양곤"'],['q2',2,'mc','한국의 설날에 먹는 대표 음식은?','떡국|김치찌개|삼계탕|팥죽',0,'떡국'],['q3',3,'dt','미얀마어로 "감사합니다"는?','','체주팅바데','체주팅바데'],['q4',4,'mc','"밍갈라바"의 뜻은?','안녕하세요|감사합니다|죄송합니다|잘자요',0,'안녕하세요'],['q5',5,'dt','대상 상품은?','','항공권','대한항공 왕복 항공권'],['q6',6,'dt','한국과 미얀마의 시차는?','','2시간 30분','2시간 30분'],['q7',7,'mc','송년회 호텔 이름은?','세던나|롯데호텔|챠트리움|인야호텔',1,'롯데호텔']];
 }
 seed(); pws={}; for(let n=1;n<=40;n++) pws[n]=String(1000+n*7);
@@ -18,8 +18,20 @@ function qValidate(it){ if(!it||typeof it!=='object')return{error:'bad item'}; c
   if(type==='mc'){ const o=(Array.isArray(it.options)?it.options:[]).map(x=>qc(x).replace(/\|/g,'/')); if(o.length<2||o.length>6)return{error:'객관식 보기는 2~6개여야 합니다'}; if(o.some(x=>!x))return{error:'빈 보기가 있습니다'};
     const a=Number(it.answer); if(String(it.answer)===''||!Number.isInteger(a)||a<0||a>=o.length)return{error:'정답 보기를 골라 주세요'}; return{row:[String(it.id||''),0,'mc',text,o.join('|'),a,note]}; }
   const ans=qc(it.answer); if(!ans)return{error:'정답을 입력해 주세요'}; return{row:[String(it.id||''),0,'dt',text,'',ans,note||ans]}; }
-function getState(){ const teams=S.teams.split('|'),songs=S.songs.split('|'); const p=S.mode.split('_'); const q=S.question?JSON.parse(S.question):null;
+/* v12-judge 와 같은 계산 (docs/apps-script-backend.js computeFinal) */
+const r1=x=>Math.round(x*10)/10;
+const jList=n=>Array.from({length:n},(_,i)=>{const v=J.scores[i];return v===null||v===undefined||v===''||!isFinite(+v)?null:+v;});
+function computeFinal(teams,counts,judge,vw){ const jw=100-vw, max=Math.max(0,...counts);
+  const rows=teams.map((t,i)=>{const votes=+counts[i]||0; const votePts=max>0?r1(votes/max*vw):0; const j=judge[i]; const judgePts=j===null?0:r1(j/100*jw); return {i,team:t.name,song:t.song||'',votes,votePts,judge:j,judgePts,total:r1(votePts+judgePts),rank:0};});
+  rows.forEach(a=>{a.rank=1+rows.filter(b=>b.total>a.total||(b.total===a.total&&b.judgePts>a.judgePts)).length;});
+  return rows.sort((a,b)=>a.rank-b.rank||a.i-b.i); }
+const prizeOf=()=>String(J.prize||'').trim()||'대한항공 왕복 항공권';
+function counts(){ const teams=S.teams.split('|'); return teams.map((_,i)=>votes.filter(v=>String(v.team)===String(i)).length); }
+function teamObjs(){ const teams=S.teams.split('|'),songs=S.songs.split('|'); return teams.map((t,i)=>({name:t,song:songs[i]||''})); }
+function judgeInfo(saved){ const t=teamObjs(); return {ok:true,saved:!!saved,judge:{scores:jList(t.length),weights:{vote:J.vw,judge:100-J.vw},prize:prizeOf()},preview:S.mode==='vote_open'?null:computeFinal(t,counts(),jList(t.length),J.vw)}; }
+function getStateBase(){ const teams=S.teams.split('|'),songs=S.songs.split('|'); const p=S.mode.split('_'); const q=S.question?JSON.parse(S.question):null;
   return {ok:true,mode:p[0],closed:p[1]!=='open',question:q,teams:teams.map((t,i)=>({name:t,song:songs[i]||''})),votes:p[0]==='result'?teams.map((_,i)=>votes.filter(v=>String(v.team)===String(i)).length):[],voteCount:votes.length,votedTables:votes.map(v=>+v.table).sort((a,b)=>a-b),answerOrder:q?quiz.filter(x=>x.qid===q.id).sort((a,b)=>a.ts-b.ts).map(x=>+x.table):[],answers:(q&&p[0]==='quiz'&&p[1]!=='open')?quiz.filter(x=>x.qid===q.id).sort((a,b)=>a.ts-b.ts).map(x=>({table:+x.table,answer:q.type==='mc'?+x.answer:String(x.answer),ts:x.ts})):[],highlightTeam:S.highlightTeam}; }
+function getState(){ const o=getStateBase(); if(o.mode==='result'||o.mode==='winner'){ o.votes=counts(); o.final=computeFinal(o.teams,o.votes,jList(o.teams.length),J.vw); o.weights={vote:J.vw,judge:100-J.vw}; o.prize=prizeOf(); } return o; }
 function act(a,b){
   if(oldServer&&/^(save|delete|move)Question$/.test(a)) return {ok:true,mode:'ready'};
   if(failNext&&a===failNext){ if(--failLeft<=0) failNext=''; return {ok:false,error:'Exception: 테스트용 실패'}; }
@@ -36,7 +48,15 @@ function act(a,b){
     case 'listQuestions': if(!auth(b))return{ok:false,error:'auth'}; return{ok:true,questions:questions.map(Q)};
     case 'listTablePws': if(!auth(b))return{ok:false,error:'auth'}; return{ok:true,pws:Object.entries(pws).map(([n,p])=>[+n,p])};
     case 'highlight': if(!auth(b))return{ok:false,error:'auth'}; S.highlightTeam=String(b.team||''); return{ok:true,team:S.highlightTeam};
-    case 'setTeams': if(!auth(b))return{ok:false,error:'auth'}; S.teams=b.teams; S.songs=b.songs||''; return{ok:true};
+    case 'setTeams': if(!auth(b))return{ok:false,error:'auth'}; S.teams=b.teams; S.songs=b.songs||''; J.scores=jList(String(b.teams).split('|').length); return{ok:true};
+    case 'setJudgeScores': { if(!auth(b))return{ok:false,error:'auth'}; const n=S.teams.split('|').length;
+      if(b.scores!==undefined){ let a=b.scores; if(typeof a==='string'){try{a=JSON.parse(a)}catch(e){a=a.split(',')}} if(!Array.isArray(a))return{ok:false,error:'심사 점수 형식이 올바르지 않습니다'};
+        const out=[]; for(let i=0;i<n;i++){ const v=a[i]; if(v===null||v===undefined||String(v).trim()===''){out.push(null);continue;} const x=+v; if(!isFinite(x)||x<0||x>100)return{ok:false,error:(i+1)+'번 팀 심사 점수는 0~100 사이 숫자여야 합니다'}; out.push(r1(x)); } J.scores=out; }
+      if(b.voteWeight!==undefined&&b.voteWeight!==''){ const w=+b.voteWeight; if(!Number.isInteger(w)||w<0||w>100)return{ok:false,error:'투표 비율은 0~100 사이 정수여야 합니다'}; J.vw=w; }
+      if(b.prize!==undefined) J.prize=String(b.prize).replace(/[\r\n\t]+/g,' ').trim().slice(0,60);
+      return judgeInfo(true); }
+    case 'getJudge': if(!auth(b))return{ok:false,error:'auth'}; return judgeInfo(false);
+    case '__votes': { const arr=JSON.parse(b.list||'[]'); arr.forEach(([tb,tm])=>{ if(!votes.some(v=>String(v.table)===String(tb))) votes.push({table:tb,team:tm,ts:Date.now()}); }); return{ok:true,n:votes.length}; }
     case 'saveQuestion': { if(!auth(b))return{ok:false,error:'auth'}; let it=b.item; if(typeof it==='string'){try{it=JSON.parse(it)}catch(e){it=null}}
       const v=qValidate(it); if(v.error)return{ok:false,error:v.error}; const row=v.row;
       const at=row[0]?questions.findIndex(r=>r[0]===row[0]):-1;

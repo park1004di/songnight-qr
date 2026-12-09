@@ -1,5 +1,12 @@
 // ============================================================
-// 2026 송년회 QR 시스템 백엔드 — 표기 v12
+// 2026 송년회 QR 시스템 백엔드 — 표기 v13
+//   v13 = v12(답안 공개) + v11-qedit(문제 편집) + 심사위원 점수 합산·우승자 화면
+//   v13 추가: 심사위원 점수 + 투표 합산 최종 결과, 우승자 화면
+//     setJudgeScores (관리자 PIN, 락) — 팀 순서대로 심사 점수(0~100, 빈 칸 허용)·투표 비율(0~100, 심사 비율=100-투표)·부상 문구 저장
+//     getJudge (관리자 PIN) — 저장된 값 + 투표 마감 뒤에만 미리 계산 순위(관리자 화면 전용)
+//     getState 는 mode 가 result / winner 일 때만 final(순위표)·weights·prize 를 내려 준다 (그 전엔 점수 비공개)
+//     최종점수 = 투표점수(득표 ÷ 최다 득표 × 투표 비율) + 심사점수(심사 ÷ 100 × 심사 비율), 100점 만점
+//     동점이면 심사점수 높은 팀 우선, 그래도 같으면 공동 순위. 소수 첫째 자리.
 //   v12: 퀴즈 마감(정답 공개) 뒤에 getState 가 tables별 답안(answers)을 내려준다.
 //     [{table: 3, answer: "양곤", ts: 1765...}] — 현재 출제된 문제의 제출분만, ts 오름차순.
 //     ★ 받는 중(quiz_open)에는 항상 빈 배열이다. getState 는 누구나 볼 수 있어서
@@ -81,6 +88,8 @@ function doGet(e) {
       case 'saveQuestion': return json(withLock(() => saveQuestion(body)));     // 문제 1개 추가·수정
       case 'deleteQuestion': return json(withLock(() => deleteQuestion(body))); // 문제 1개 삭제
       case 'moveQuestion': return json(withLock(() => moveQuestion(body)));     // 문제 순서 한 칸 이동
+      case 'setJudgeScores': return json(withLock(() => setJudgeScores(body))); // 심사 점수·비율·부상 저장
+      case 'getJudge': return json(getJudge(body));                              // 관리자 전용 조회·미리 계산
       case 'version': return json(versionInfo());   // 배포 확인용 표기
       case 'selftest': return json(selftest(body)); // 배포 직후 1회 점검(데이터 무변경)
       default: return json({ ok: true, mode: 'ready' });
@@ -101,7 +110,7 @@ function versionInfo() {
     deployedAt = props().getProperty('SN_DEPLOYED_AT');
     if (!deployedAt) { deployedAt = String(Date.now()); props().setProperty('SN_DEPLOYED_AT', deployedAt); }
   } catch (x) { }
-  return { ok: true, version: 'v12', deployedAt: deployedAt };
+  return { ok: true, version: 'v13', deployedAt: deployedAt };
 }
 function selftest(b) {
   const checks = [];
@@ -181,7 +190,7 @@ function selftest(b) {
   const avg = Math.round(samples.reduce(function (x, y) { return x + y; }, 0) / samples.length);
   const bad = checks.filter(function (c) { return !c.ok; });
   return {
-    ok: bad.length === 0, version: 'v12', ts: Date.now(),
+    ok: bad.length === 0, version: 'v13', ts: Date.now(),
     passed: checks.length - bad.length, total: checks.length,
     readMsAvg: avg, totalMs: Date.now() - t0,
     mode: String(stateMap().mode || 'idle_closed'),
@@ -382,7 +391,7 @@ function buildView() {
   }
   /* 팀별 득표수는 최종 결과(result) 화면에서만 내려준다 — 투표 중에는 폰·스크린·관리자 누구도 점수를 볼 수 없다.
      대신 투표를 마친 테이블 번호(votedTables)를 내려 관리자가 미투표 테이블을 확인한다. */
-  const showVotes = parts[0] === 'result';
+  const showVotes = parts[0] === 'result' || parts[0] === 'winner';
   const votedTables = Object.keys(v.tables || {}).map(Number).filter(n => n > 0).sort((a, b) => a - b);
   const view = {
     ok: true, mode: parts[0] || 'idle', closed: parts[1] !== 'open', question: q,
@@ -390,6 +399,13 @@ function buildView() {
     votes: showVotes ? counts : [], voteCount: Number(v.count || 0), votedTables: votedTables,
     answerOrder: ao, answers: answers, highlightTeam: String(m.highlightTeam || '')
   };
+  /* 최종 순위(심사 합산)는 결과 공개(result)·우승자(winner) 화면에서만 — 그 전엔 필드 자체가 없다 */
+  if (showVotes) {
+    const vw = judgeWeight(m);
+    view.final = computeFinal(view.teams, counts, judgeList(m, teams.length), vw);
+    view.weights = { vote: vw, judge: 100 - vw };
+    view.prize = judgePrize(m);
+  }
   try { cache().put(VIEW_KEY, JSON.stringify(view), VIEW_TTL); } catch (x) { /* 캐시 실패는 무시 */ }
   return view;
 }
@@ -627,6 +643,9 @@ function setTeams(b) {
   ensureInit();
   if (String(b.pin) !== String(getPinValue())) return { ok: false, error: 'auth' };
   setState('teams', b.teams); setState('songs', b.songs || '');
+  /* 팀 수가 바뀌면 심사 점수 길이도 맞춘다(뒤쪽을 자르거나 빈 칸으로 채움) */
+  const n = String(b.teams || '').split('|').length;
+  setState('judge', JSON.stringify(judgeList(stateMap(), n)));
   refreshView();
   return { ok: true };
 }
@@ -651,6 +670,7 @@ function seedDemo(b) {
   const vs = sh('votes'); if (vs.getLastRow() > 1) vs.deleteRows(2, vs.getLastRow() - 1);
   const qa = sh('quiz'); if (qa.getLastRow() > 1) qa.deleteRows(2, qa.getLastRow() - 1);
   setState('mode', 'idle_closed'); setState('question', ''); setState('highlightTeam', '');
+  setState('judge', '[]'); setState('voteWeight', 50); setState('prize', '');
   /* 미러도 같이 초기화 */
   propSetJson('SN_MIRROR_V', { v: MIRROR_VERSION, tables: {}, count: 0 });
   propSetJson('SN_MIRROR_Q', { v: MIRROR_VERSION, qid: '', items: [] });
@@ -744,4 +764,88 @@ function highlightTeam(b) {
   setState('highlightTeam', String(b.team || ''));
   refreshView();
   return { ok: true, team: String(b.team || '') };
+}
+
+/* ---------- 심사위원 점수 · 최종 결과 (v12-judge) ---------- */
+const DEFAULT_PRIZE = '대한항공 왕복 항공권';
+function r1(x) { return Math.round(x * 10) / 10; }
+function judgeList(m, n) {
+  let a = [];
+  try { a = typeof m.judge === 'string' ? JSON.parse(m.judge || '[]') : (Array.isArray(m.judge) ? m.judge : []); } catch (x) { a = []; }
+  const out = [];
+  for (let i = 0; i < n; i++) { const v = a[i]; out.push(v === null || v === undefined || v === '' || !isFinite(Number(v)) ? null : Number(v)); }
+  return out;
+}
+function judgeWeight(m) {
+  const w = Number(m.voteWeight);
+  return (m.voteWeight === undefined || m.voteWeight === null || m.voteWeight === '' || !Number.isInteger(w) || w < 0 || w > 100) ? 50 : w;
+}
+function judgePrize(m) { const p = String(m.prize || '').trim(); return p || DEFAULT_PRIZE; }
+/* 순위 계산 — 화면에 보이는 소수 첫째 자리 값으로 비교해 "같은 점수인데 순위가 다른" 일이 없게 한다 */
+function computeFinal(teams, counts, judge, vw) {
+  const jw = 100 - vw;
+  const max = Math.max(0, ...counts);
+  const rows = teams.map((t, i) => {
+    const votes = Number(counts[i] || 0);
+    const votePts = max > 0 ? r1(votes / max * vw) : 0;
+    const j = judge[i] === null || judge[i] === undefined ? null : Number(judge[i]);
+    const judgePts = j === null ? 0 : r1(j / 100 * jw);
+    return { i: i, team: t.name, song: t.song || '', votes: votes, votePts: votePts, judge: j, judgePts: judgePts, total: r1(votePts + judgePts), rank: 0 };
+  });
+  rows.forEach(a => { a.rank = 1 + rows.filter(b => b.total > a.total || (b.total === a.total && b.judgePts > a.judgePts)).length; });
+  return rows.sort((a, b) => a.rank - b.rank || a.i - b.i);
+}
+function judgeParse(raw, n) {
+  let a = raw;
+  if (typeof a === 'string') { try { a = JSON.parse(a); } catch (x) { a = a.split(','); } }
+  if (!Array.isArray(a)) return { error: '심사 점수 형식이 올바르지 않습니다' };
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const v = a[i];
+    if (v === null || v === undefined || String(v).trim() === '') { out.push(null); continue; }
+    const x = Number(v);
+    if (!isFinite(x) || x < 0 || x > 100) return { error: (i + 1) + '번 팀 심사 점수는 0~100 사이 숫자여야 합니다' };
+    out.push(r1(x));
+  }
+  return { list: out };
+}
+function setJudgeScores(b) {
+  ensureInit();
+  if (String(b.pin) !== String(getPinValue())) return { ok: false, error: 'auth' };
+  const m = stateMap();
+  const n = String(m.teams || '1팀|2팀|3팀|4팀|5팀').split('|').length;
+  if (b.scores !== undefined) {
+    const p = judgeParse(b.scores, n);
+    if (p.error) return { ok: false, error: p.error };
+    m.judge = JSON.stringify(p.list);
+  }
+  if (b.voteWeight !== undefined && b.voteWeight !== '') {
+    const w = Number(b.voteWeight);
+    if (!Number.isInteger(w) || w < 0 || w > 100) return { ok: false, error: '투표 비율은 0~100 사이 정수여야 합니다' };
+    m.voteWeight = w;
+  }
+  if (b.prize !== undefined) m.prize = String(b.prize).replace(/[\r\n\t]+/g, ' ').trim().slice(0, 60);
+  propSet('SN_STATE', JSON.stringify(m));
+  refreshView();
+  return judgeInfo(m, true);
+}
+function getJudge(b) {
+  ensureInit();
+  if (String(b.pin) !== String(getPinValue())) return { ok: false, error: 'auth' };
+  return judgeInfo(stateMap(), false);
+}
+/* 관리자 전용 응답. 미리 계산 순위(preview)는 투표가 열려 있는 동안엔 주지 않는다(득표 비공개 원칙). */
+function judgeInfo(m, saved) {
+  const teams = String(m.teams || '1팀|2팀|3팀|4팀|5팀').split('|');
+  const songs = String(m.songs || '').split('|');
+  const vw = judgeWeight(m);
+  const scores = judgeList(m, teams.length);
+  let preview = null;
+  if (String(m.mode || '') !== 'vote_open') {
+    const v = mirrorV();
+    const counts = teams.map(() => 0);
+    Object.keys(v.tables || {}).forEach(t => { const k = Number(v.tables[t]); if (k >= 0 && k < counts.length) counts[k]++; });
+    preview = computeFinal(teams.map((t, i) => ({ name: t, song: songs[i] || '' })), counts, scores, vw);
+  }
+  return { ok: true, saved: !!saved, judge: { scores: scores, weights: { vote: vw, judge: 100 - vw }, prize: judgePrize(m) }, preview: preview };
 }
