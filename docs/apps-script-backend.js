@@ -262,6 +262,8 @@ function vote(b) {
   const m = stateMap();
   if (String(m.mode) !== 'vote_open') return { ok: false, error: 'closed' };
   const table = String(b.table).trim();
+  const pwv = verifyTablePw(table, String(b.pw || '').trim());
+  if (!pwv.ok) return { ok: false, error: pwv.error };
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
@@ -286,6 +288,8 @@ function quizAnswer(b) {
   const q = m.question ? JSON.parse(m.question) : null;
   if (!q || String(b.qid) !== String(q.id)) return { ok: false, error: 'stale question' };
   const table = String(b.table).trim();
+  const pwv = verifyTablePw(table, String(b.pw || '').trim());
+  if (!pwv.ok) return { ok: false, error: pwv.error };
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
@@ -401,6 +405,37 @@ function seedDemo(b) {
    이제는 "시트에서 못 읽었으면" 실패(닫힘), "등록된 표가 아니면" 실패로 처리한다.
    보강 2) 미러 쓰기(전체맵 저장)는 락 안에서 다시 읽고 합쳐 쓴다.
    40대가 동시에 들어오면 읽고 쓰는 사이에 다른 팀의 항목이 사라질 수 있다. */
+
+/* 표 비밀번호 검증 (투표·정답 쓰기 경로)
+   - 앱은 표 비밀번호를 함께 보내므로 서버가 다시 확인한다(게이트 우회 방지).
+   - 등록된 표인데 비밀번호가 다르면 거부(auth).
+   - 등록되지 않은 표는 거부(invalid).
+   - 시트를 못 읽어 판정할 수 없는 경우만 통과(unavailable → fail-open).
+     (게이트 tableLogin 이 먼저 닫히므로 여기서 실투표를 막지 않는다) */
+function verifyTablePw(t, pw) {
+  const m = mirrorPw();
+  if (!m.pws) m.pws = {};
+  if (m.pws[t] !== undefined) {
+    return m.pws[t] === pw ? { ok: true } : { ok: false, error: 'auth' };
+  }
+  let readOk = false;
+  try {
+    const rows = sh('tablepw').getDataRange().getValues().slice(1);
+    readOk = true;
+    rows.forEach(r => { const k = String(r[0]).trim(); if (k && m.pws[k] === undefined) m.pws[k] = String(r[1]).trim(); });
+  } catch (x) { readOk = false; }
+  if (m.pws[t] !== undefined) {
+    withLock(() => {
+      const cur = mirrorPw();
+      if (!cur.pws) cur.pws = {};
+      if (cur.pws[t] === undefined) cur.pws[t] = m.pws[t];
+      propSetJson('SN_MIRROR_PW', cur);
+    });
+    return m.pws[t] === pw ? { ok: true } : { ok: false, error: 'auth' };
+  }
+  if (!readOk) return { ok: true, soft: true, error: 'unavailable' };
+  return { ok: false, error: 'invalid' };
+}
 function tableLogin(b) {
   ensureInit();
   const t = String(b.table).trim();

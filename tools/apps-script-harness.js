@@ -169,6 +169,19 @@ function runSuite(file) {
   r = c({ action: 'quizAnswer', table: '2', qid: 'q9', answer: 'x', pw: PW['2'] });
   check('지난 문제(qid 불일치) 거부', r.ok === false, 'error=' + r.error);
 
+  section('3-1. 표 비밀번호 서버 검증 (게이트 우회 방지)');
+  c({ action: 'setMode', pin: PIN, mode: 'vote', open: 'true' });
+  r = c({ action: 'vote', table: '3', team: '0', pw: '0000' });
+  check('vote (틀린 표 비밀번호 거부)', r.ok === false, 'error=' + r.error);
+  r = c({ action: 'vote', table: '99', team: '0', pw: '0000' });
+  check('vote (등록되지 않은 표 거부)', r.ok === false, 'error=' + r.error);
+  r = c({ action: 'vote', table: '3', team: '0', pw: PW['3'] });
+  check('vote (정확한 표 비밀번호 통과)', r.ok === true, 'error=' + r.error);
+  c({ action: 'setMode', pin: PIN, mode: 'quiz', open: 'true' });
+  c({ action: 'askQuestion', pin: PIN, qid: 'q3' });
+  r = c({ action: 'quizAnswer', table: '4', qid: 'q3', answer: 'x', pw: '0000' });
+  check('quizAnswer (틀린 표 비밀번호 거부)', r.ok === false, 'error=' + r.error);
+
   section('4. 40테이블 동시 투표');
   c({ action: 'seedDemo', pin: PIN });
   c({ action: 'setTeams', pin: PIN, teams: '1팀|2팀|3팀|4팀|5팀', songs: '가요|가요|가요|가요|가요' });
