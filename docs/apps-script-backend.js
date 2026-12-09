@@ -1,5 +1,10 @@
 // ============================================================
-// 2026 송년회 QR 시스템 백엔드 — 표기 v11-qedit
+// 2026 송년회 QR 시스템 백엔드 — 표기 v12
+//   v12: 퀴즈 마감(정답 공개) 뒤에 getState 가 tables별 답안(answers)을 내려준다.
+//     [{table: 3, answer: "양곤", ts: 1765...}] — 현재 출제된 문제의 제출분만, ts 오름차순.
+//     ★ 받는 중(quiz_open)에는 항상 빈 배열이다. getState 는 누구나 볼 수 있어서
+//       답을 받는 중에 내려주면 다른 테이블 답을 보고 베낄 수 있다.
+//     객관식 answer 는 보기 번호(0부터) 숫자, 주관식은 글자 그대로.
 //   v11-qedit: 관리자 화면에서 퀴즈 문제 추가·수정·삭제·순서 변경
 //     saveQuestion / deleteQuestion / moveQuestion (관리자 PIN, 락 안에서 questions 시트 다시 쓰기)
 //     GET 주소 길이 한계(실측 약 12KB) 때문에 전체 목록이 아니라 문제 1개씩 보낸다.
@@ -96,7 +101,7 @@ function versionInfo() {
     deployedAt = props().getProperty('SN_DEPLOYED_AT');
     if (!deployedAt) { deployedAt = String(Date.now()); props().setProperty('SN_DEPLOYED_AT', deployedAt); }
   } catch (x) { }
-  return { ok: true, version: 'v11-qedit', deployedAt: deployedAt };
+  return { ok: true, version: 'v12', deployedAt: deployedAt };
 }
 function selftest(b) {
   const checks = [];
@@ -152,6 +157,14 @@ function selftest(b) {
     if (!getPinValue()) throw new Error('PIN 없음');
     return '설정됨';
   });
+  chk('답안 공개 규칙(v12)', function () {
+    const mode = String(stateMap().mode || 'idle_closed');
+    const parts = mode.split('_');
+    const list = (getState().answers || []);
+    const closed = (parts[0] === 'quiz' && parts[1] !== 'open');
+    if (!closed && list.length) throw new Error('받는 중에 답안이 내려갔습니다(' + list.length + '건)');
+    return closed ? (list.length + '건 공개') : '공개 대기 · 빈 배열';
+  });
   chk('캐시 왕복', function () {
     cache().put('SN_SELFTEST', '1', 60);
     const v = cache().get('SN_SELFTEST');
@@ -168,7 +181,7 @@ function selftest(b) {
   const avg = Math.round(samples.reduce(function (x, y) { return x + y; }, 0) / samples.length);
   const bad = checks.filter(function (c) { return !c.ok; });
   return {
-    ok: bad.length === 0, version: 'v11-qedit', ts: Date.now(),
+    ok: bad.length === 0, version: 'v12', ts: Date.now(),
     passed: checks.length - bad.length, total: checks.length,
     readMsAvg: avg, totalMs: Date.now() - t0,
     mode: String(stateMap().mode || 'idle_closed'),
@@ -342,9 +355,30 @@ function buildView() {
   const parts = raw.split('_');
   const q = m.question ? JSON.parse(m.question) : null;
   let ao = [];
+  let answers = [];
   if (q) {
     const mq = mirrorQFrom(all);
-    if (String(mq.qid) === String(q.id)) ao = (mq.items || []).map(it => Number(it.table));
+    if (String(mq.qid) === String(q.id)) {
+      const items = (mq.items || []).slice();
+      ao = items.map(it => Number(it.table));
+      /* ★ 답안 공개(v12): 퀴즈가 마감(정답 공개)된 뒤에만 내려준다.
+         받는 중(quiz_open)에는 항상 빈 배열이다 — getState 는 누구나 볼 수 있어서
+         답을 받는 중에 내려주면 다른 테이블 답을 보고 베낄 수 있다.
+         지금 출제된 문제의 제출분만 · ts 오름차순 · 객관식은 보기 번호(0부터) 숫자. */
+      if (parts[0] === 'quiz' && parts[1] !== 'open') {
+        answers = items.map(function (it) {
+          const rawA = (it.answer === undefined || it.answer === null) ? '' : it.answer;
+          let a;
+          if (String(q.type) === 'mc') {
+            const n = Number(rawA);
+            a = (String(rawA) !== '' && isFinite(n)) ? n : String(rawA);
+          } else {
+            a = String(rawA);
+          }
+          return { table: Number(it.table), answer: a, ts: Number(it.ts || 0) };
+        }).sort(function (x, y) { return x.ts - y.ts; });
+      }
+    }
   }
   /* 팀별 득표수는 최종 결과(result) 화면에서만 내려준다 — 투표 중에는 폰·스크린·관리자 누구도 점수를 볼 수 없다.
      대신 투표를 마친 테이블 번호(votedTables)를 내려 관리자가 미투표 테이블을 확인한다. */
@@ -354,7 +388,7 @@ function buildView() {
     ok: true, mode: parts[0] || 'idle', closed: parts[1] !== 'open', question: q,
     teams: teams.map((t, i) => ({ name: t, song: songs[i] || '' })),
     votes: showVotes ? counts : [], voteCount: Number(v.count || 0), votedTables: votedTables,
-    answerOrder: ao, highlightTeam: String(m.highlightTeam || '')
+    answerOrder: ao, answers: answers, highlightTeam: String(m.highlightTeam || '')
   };
   try { cache().put(VIEW_KEY, JSON.stringify(view), VIEW_TTL); } catch (x) { /* 캐시 실패는 무시 */ }
   return view;

@@ -98,7 +98,7 @@ function check(name, ok, detail) {
 }
 function section(t) { console.log('\n▶ ' + t); }
 
-function runSuite(file) {
+function runSuite(file, expectKeys) {
   console.log('\n' + '='.repeat(64));
   console.log('백엔드 소스: ' + file);
   console.log('='.repeat(64));
@@ -239,7 +239,7 @@ function runSuite(file) {
   section('7. 응답 모양이 v7 과 같은가');
   const shape = c({ action: 'getState' });
   const keys = Object.keys(shape).sort().join(',');
-  const expected = 'answerOrder,closed,highlightTeam,mode,ok,question,teams,voteCount,votedTables,votes';
+  const expected = expectKeys;
   check('getState 응답 필드 동일', keys === expected, keys);
   const qShape = c({ action: 'askQuestion', pin: PIN, qid: 'q1' });
   check('askQuestion 응답 필드 동일',
@@ -271,8 +271,12 @@ function runSuite(file) {
   return { total: results.length, failed: failed.length, readsPerGetState: reads / 20, propReadsPerGetState: propReads / 20 };
 }
 
-const v7 = runSuite('docs/apps-script-backend-v7.js');
-const v8 = runSuite('docs/apps-script-backend.js');
+/* v7 은 옛 파일이라 필드가 적다(그대로 두고 비교만 한다).
+   현재 배포본(v12)은 answers(테이블별 답안, 퀴즈 마감 뒤에만 채워짐)가 추가됐다. */
+const v7 = runSuite('docs/apps-script-backend-v7.js',
+  'answerOrder,closed,highlightTeam,mode,ok,question,teams,voteCount,votes');
+const v8 = runSuite('docs/apps-script-backend.js',
+  'answerOrder,answers,closed,highlightTeam,mode,ok,question,teams,voteCount,votedTables,votes');
 
 console.log('\n' + '='.repeat(64));
 console.log('비교');
