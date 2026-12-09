@@ -760,14 +760,19 @@ function screenBuild(kind, st){
   const teams = st.teams || [];
   const dense = teams.length > 6 ? (teams.length > 9 ? ' dense2' : ' dense') : '';
   let inner = '', media = false;
-  if(kind==='vote' || kind==='result'){
+  if(kind==='vote'){
+    // 스크린 투표 화면은 안내만: 투표 시작·투표중 표시와 팀·곡 목록. 선택·득표 표시는 테이블 폰(C화면)에만 있다.
+    inner = `<p class="s-kicker">${EVENT_KICKER} 가왕전</p>
+      <h1 class="s-title" id="sVTitle">이제부터 투표를 시작합니다</h1>${ORN}
+      <div class="s-vstat" id="sVStat"><i></i><b id="sVStatTxt">투표중</b></div>
+      <div class="s-lineup s-vlist${dense}" id="sTeams">${teams.map((t,i)=>`<div class="s-li" data-i="${i}"><span class="no">${i+1}</span><span class="nm">${esc(t.name)}</span><span class="sg">${esc(t.song||'')}</span></div>`).join('')}</div>
+      <p class="s-sub s-foot" id="sSub">각 테이블 폰에서 투표해 주세요</p>`;
+  } else if(kind==='result'){
     inner = `<p class="s-kicker">${EVENT_KICKER}</p>
-      <h1 class="s-title">${kind==='vote' ? '가왕전 투표' : '가왕전 최종 결과'}</h1>${ORN}
+      <h1 class="s-title">가왕전 최종 결과</h1>${ORN}
       <p class="s-sub" id="sSub"></p>
-      ${kind==='vote' ? STAGE_HTML : ''}
-      <div class="s-teams${kind==='vote' ? ' novote' : ''}${dense}" id="sTeams">${teams.map((t,i)=>`
-        <div class="s-team" data-i="${i}"><span class="no">${i+1}</span><span class="nm">${esc(t.name)}</span>
-        ${kind==='result' ? '<span class="bar"><i></i></span><b class="vt">0</b>' : `<span class="sg">${esc(t.song||'')}</span>`}</div>`).join('')}</div>`;
+      <div class="s-teams${dense}" id="sTeams">${teams.map((t,i)=>`
+        <div class="s-team" data-i="${i}"><span class="no">${i+1}</span><span class="nm">${esc(t.name)}</span><span class="bar"><i></i></span><b class="vt">0</b></div>`).join('')}</div>`;
   } else if(kind==='quiz'){
     const q = st.question;
     inner = q ? `<p class="s-kicker">${EVENT_KICKER}</p><h1 class="s-title">퀴즈 ${esc(q.idx)}</h1>${ORN}
@@ -816,13 +821,18 @@ function screenUpdate(kind, st){
     const inner = stage.closest('.s-inner'); if(inner) inner.classList.toggle('staged', i>=0);   // 지금 무대가 뜨면 목록을 촘촘하게
     if(i>=0){ document.getElementById('sStageName').textContent = `${i+1}. ${teams[i].name}`; document.getElementById('sStageSong').textContent = teams[i].song || ''; }
   }
-  document.querySelectorAll('.s-li').forEach((row,i)=>row.classList.toggle('hl', !!st.highlightTeam && teams[i] && teams[i].name===st.highlightTeam));
-  if(kind==='vote' || kind==='result'){
+  // 투표 화면에서는 특정 팀을 강조하지 않는다(유도로 보일 수 있음)
+  document.querySelectorAll('.s-li').forEach((row,i)=>row.classList.toggle('hl', kind!=='vote' && !!st.highlightTeam && teams[i] && teams[i].name===st.highlightTeam));
+  if(kind==='vote'){
+    const open = st.mode==='vote' && !st.closed;
+    document.getElementById('sVStat').classList.toggle('closed', !open);
+    document.getElementById('sVTitle').textContent = open ? '이제부터 투표를 시작합니다' : '투표가 마감되었습니다';
+    document.getElementById('sVStatTxt').textContent = open ? '투표중' : '투표 마감 · 집계 중';
+    document.getElementById('sSub').textContent = open ? '각 테이블 폰에서 투표해 주세요' : '잠시 후 결과를 발표합니다';
+  } else if(kind==='result'){
     const max = Math.max(1, ...votes);
     const sub = document.getElementById('sSub');
-    const nDone = +st.voteCount || 0;
-    if(kind==='vote') sub.textContent = st.mode==='vote' && !st.closed ? `테이블 폰에서 투표해 주세요!  (투표 완료 ${nDone} / ${TABLE_COUNT} 테이블)` : '투표 마감 — 집계 중';
-    else sub.textContent = `총 ${votes.reduce((a,b)=>a+b,0)}표`;
+    sub.textContent = `총 ${votes.reduce((a,b)=>a+b,0)}표`;
     const rows = [...document.querySelectorAll('.s-team')];
     rows.forEach(row=>{
       const i = +row.dataset.i;   // 결과 화면은 줄 순서가 바뀌므로 화면 위치가 아니라 팀 번호로 찾는다

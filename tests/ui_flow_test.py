@@ -44,7 +44,7 @@ def run(rnd, shots):
     # 투표 열기
     adm.click('[data-testid=act-vote-toggle]')
     chk(wait_text(adm,'[data-testid=admin-mode]','투표 진행'),'관리자 상태줄: 투표 진행')
-    chk(wait_text(scr,'[data-testid=screen-root]','가왕전 투표',4000),'스크린 자동 투표화면')
+    chk(wait_text(scr,'[data-testid=screen-root]','이제부터 투표를 시작합니다',4000),'스크린 자동 투표화면')
     for i,ph in enumerate(phones):
         ph.wait_for_selector('[data-testid=guest-team-1]',timeout=90000)
     # 선택 유지(폴링에도 지워지지 않음)
@@ -61,7 +61,8 @@ def run(rnd, shots):
     chk(wait_text(adm,'[data-testid=vote-missing-count]','37곳',5000),'관리자 미투표 37곳')
     miss=adm.eval_on_selector_all('[data-testid=vote-missing] .miss-t','els=>els.map(e=>+e.textContent)')
     chk(miss[:3]==[4,5,6] and 1 not in miss and 3 not in miss and len(miss)==37,f'미투표 목록에서 투표한 1~3번 제외 ({miss[:5]}…)')
-    chk(wait_text(scr,'[data-testid=screen-root]','투표 완료 3 / 40',3000),'스크린 투표 완료 테이블 수')
+    chk(scr.locator('[data-kind=vote] .vt, [data-kind=vote] .bar, [data-kind=vote] button').count()==0 and '투표 완료' not in scr.inner_text('[data-testid=screen-root]'),'스크린 투표화면은 팀·곡 목록만(득표·선택·완료 수 없음)')
+    chk(wait_text(scr,'#sVStatTxt','투표중',3000),'스크린 투표중 표시')
     # 중복 투표 (서버 직접)
     import urllib.request, json
     r=json.load(urllib.request.urlopen(B+'api?action=vote&table=1&team=0&pw=1007'))
@@ -97,7 +98,7 @@ def run(rnd, shots):
     if shots: scr.wait_for_timeout(2800); scr.screenshot(path=f'{shots}/screen_transit.png'); adm.screenshot(path=f'{shots}/admin_transit.png')
     # 노래자랑 복귀
     adm.click('[data-testid=act-vote-open-2]')
-    chk(wait_text(scr,'[data-testid=screen-root]','가왕전 투표',4000),'복귀: 스크린 투표')
+    chk(wait_text(scr,'[data-testid=screen-root]','이제부터 투표를 시작합니다',4000),'복귀: 스크린 투표')
     chk(wait_text(phones[0],'[data-testid=guest-body]','투표 완료',90000),'복귀: 이미 투표한 폰은 완료 화면')
     adm.click('[data-testid=tab-song]')
     if shots: adm.screenshot(path=f'{shots}/admin_song.png'); scr.screenshot(path=f'{shots}/screen_vote.png'); phones[0].screenshot(path=f'{shots}/phone_vote.png')

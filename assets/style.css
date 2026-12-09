@@ -251,3 +251,11 @@ body.screen::before{content:"";position:fixed;inset:0;pointer-events:none;
 .s-lineup.dense2{gap:.4vh}.s-lineup.dense2 .s-li{font-size:2.5vh;padding:.3vh 1.2vw}.s-lineup.dense2 .s-li .sg{font-size:2.3vh}
 .s-li .no{color:var(--gold2);font-family:'Nanum Myeongjo','Noto Serif CJK KR',serif}.s-li .nm{text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .s-li .sg{text-align:right;color:var(--gold2);font-size:3.2vh;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* 스크린 투표 화면: 투표중 표시 + 팀·곡 목록만 (선택·득표는 테이블 폰에만) */
+.s-vstat{display:inline-flex;align-items:center;gap:1.2vw;margin:.2vh 0 2.2vh;padding:1vh 3.2vw;border:3px solid var(--gold2);border-radius:999px;
+  background:linear-gradient(180deg,rgba(212,175,94,.30),rgba(122,16,36,.40));animation:glow 2s ease-in-out infinite alternate}
+.s-vstat b{font-size:4.6vh;font-weight:800;color:#fff;letter-spacing:.6vh}
+.s-vstat i{width:2.2vh;height:2.2vh;border-radius:50%;background:#ff4d5e;box-shadow:0 0 1.6vh #ff4d5e;animation:vblink 1.2s ease-in-out infinite}
+.s-vstat.closed{animation:none;border-color:rgba(212,175,94,.5);background:rgba(10,18,48,.55)}
+.s-vstat.closed i{background:var(--gold2);box-shadow:none;animation:none}
+@keyframes vblink{50%{opacity:.25}}
