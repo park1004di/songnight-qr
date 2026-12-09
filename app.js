@@ -462,9 +462,17 @@ function btnBusy(btn){
     btn.appendChild(b); setTimeout(()=>b.remove(), 5000);
   };
 }
-async function adminDo(btn, action, params, expect, okMsg){
+async function adminDo(btn, action, params, expect, okMsg, clearHl){
   const done = btnBusy(btn);
   const r = await call(action, Object.assign({pin:A.pin}, params||{}));
+  // 화면 전환(메인화면·투표·결과·대기 등) 때는 '지금 무대' 강조도 함께 푼다.
+  // 서버의 highlightTeam이 남아 있으면 다음 화면에도 그 가수가 계속 '지금 무대'로 떠서다.
+  if(r.ok && clearHl){
+    let h = await call('highlight', {pin:A.pin, team:''});
+    if(!h.ok) h = await call('highlight', {pin:A.pin, team:''});
+    if(h.ok) expect = Object.assign({}, expect||{}, {highlightTeam:''});
+    else toast('⚠️ 화면은 바꿨지만 강조 해제에 실패했습니다 — "강조 해제"를 눌러 주세요', true);
+  }
   done(!!r.ok);
   if(r.ok){
     if(expect){ A.expect = Object.assign({until: Date.now()+15000}, expect); }
@@ -491,7 +499,7 @@ async function adminClick(e){
   if(t.dataset.qid){
     const q = A.questions.find(x=>String(x.id)===t.dataset.qid); if(!q) return;
     const r = await adminDo(t, 'askQuestion', {qid:q.id}, {mode:'quiz', closed:false, qid:String(q.id), question:q},
-      `✅ ${q.idx}번 문제를 출제했습니다 — 스크린·참석자 폰에 표시됩니다`);
+      `✅ ${q.idx}번 문제를 출제했습니다 — 스크린·참석자 폰에 표시됩니다`, true);
     if(r.ok){ A.asked.add(String(q.id)); sessionStorage.setItem('sn_asked', JSON.stringify([...A.asked])); adminRender(); }
     return;
   }
@@ -499,13 +507,13 @@ async function adminClick(e){
   const st = A.st || {};
   if(act==='voteToggle'){
     const open = !(st.mode==='vote' && !st.closed);
-    return adminDo(t, 'setMode', {mode:'vote', open}, {mode:'vote', closed:!open}, open ? '✅ 투표를 열었습니다' : '✅ 투표를 마감했습니다');
+    return adminDo(t, 'setMode', {mode:'vote', open}, {mode:'vote', closed:!open}, open ? '✅ 투표를 열었습니다' : '✅ 투표를 마감했습니다', true);
   }
   if(act==='voteOpen')
-    return adminDo(t, 'setMode', {mode:'vote', open:true}, {mode:'vote', closed:false}, '✅ 가왕전 투표를 열었습니다');
+    return adminDo(t, 'setMode', {mode:'vote', open:true}, {mode:'vote', closed:false}, '✅ 가왕전 투표를 열었습니다', true);
   // 퀴즈 뒤 복귀는 투표를 열지 않고 가왕전 메인화면으로만 돌린다(투표는 "투표 열기"를 눌렀을 때만)
   if(act==='backToVote'){
-    const r = await adminDo(t, 'setMode', {mode:'songmain', open:false}, {mode:'songmain', closed:true}, '✅ 스크린을 가왕전 메인화면으로 돌렸습니다 (투표는 닫힌 상태)');
+    const r = await adminDo(t, 'setMode', {mode:'songmain', open:false}, {mode:'songmain', closed:true}, '✅ 스크린을 가왕전 메인화면으로 돌렸습니다 (투표는 닫힌 상태)', true);
     if(r.ok) adminTab('song');
     return r;
   }
@@ -514,10 +522,10 @@ async function adminClick(e){
     return adminDo(t, 'setMode', {mode:'quiz', open:false}, {mode:'quiz', closed:true}, '✅ 정답을 공개하고 답 입력을 마감했습니다');
   }
   if(act==='transit') return adminDo(t, 'setMode', {mode:'transit', open:true}, {mode:'transit', closed:false}, '✅ 스크린에 준비영상을 띄웠습니다');
-  if(act==='result')  return adminDo(t, 'setMode', {mode:'result', open:true}, {mode:'result', closed:false}, '✅ 최종 결과 화면을 띄웠습니다');
-  if(act==='songMain') return adminDo(t, 'setMode', {mode:'songmain', open:false}, {mode:'songmain', closed:true}, '✅ 스크린에 가왕전 메인화면을 띄웠습니다');
-  if(act==='quizMain') return adminDo(t, 'setMode', {mode:'quizmain', open:false}, {mode:'quizmain', closed:true}, '✅ 스크린에 퀴즈 메인화면을 띄웠습니다');
-  if(act==='idle')    return adminDo(t, 'setMode', {mode:'idle', open:false}, {mode:'idle', closed:true}, '✅ 대기 화면으로 바꿨습니다');
+  if(act==='result')  return adminDo(t, 'setMode', {mode:'result', open:true}, {mode:'result', closed:false}, '✅ 최종 결과 화면을 띄웠습니다', true);
+  if(act==='songMain') return adminDo(t, 'setMode', {mode:'songmain', open:false}, {mode:'songmain', closed:true}, '✅ 스크린에 가왕전 메인화면을 띄웠습니다', true);
+  if(act==='quizMain') return adminDo(t, 'setMode', {mode:'quizmain', open:false}, {mode:'quizmain', closed:true}, '✅ 스크린에 퀴즈 메인화면을 띄웠습니다', true);
+  if(act==='idle')    return adminDo(t, 'setMode', {mode:'idle', open:false}, {mode:'idle', closed:true}, '✅ 대기 화면으로 바꿨습니다', true);
   if(act==='hlClear') return adminDo(t, 'highlight', {team:''}, {highlightTeam:''}, '✅ 강조를 해제했습니다');
   if(act==='saveTeams'){
     const rows = [...document.querySelectorAll('#teamEdit .te-row')];
