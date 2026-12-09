@@ -703,9 +703,9 @@ function screenBuild(kind, st){
   $app.innerHTML = `<div class="s-frame" data-testid="screen-root" data-kind="${kind}"><div class="s-inner">${inner}</div></div>`;
   const v = document.getElementById('sVideo');
   if(v){
-    const showWait = ()=>{ v.style.display='none'; document.getElementById('sWait').style.display='flex'; };
+    const showWait = ()=>{ const w = document.getElementById('sWait'); if(!w || !v.isConnected) return; v.style.display='none'; w.style.display='flex'; };
     v.addEventListener('error', showWait);
-    v.addEventListener('playing', ()=>{ document.getElementById('sWait').style.display='none'; });
+    v.addEventListener('playing', ()=>{ const w = document.getElementById('sWait'); if(w) w.style.display='none'; });
     setTimeout(()=>{ if(v.readyState<2) showWait(); }, 2500);
   }
 }
