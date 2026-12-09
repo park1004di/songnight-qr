@@ -813,11 +813,28 @@ function screen(kind){
   setInterval(()=>screenTick(fixed), SCREEN_POLL_MS);
 }
 
+/* ---------- 새 버전 자동 적용 ----------
+   index.html 의 스크립트 주소에 붙은 ?v=값이 이 화면이 실행 중인 버전이다.
+   스크린·관리자 화면은 1분마다 index.html 을 새로 받아, ?v=값이 바뀌었으면(새 배포) 스스로 새로고침한다.
+   배포할 때 index.html 의 ?v=값을 바꾸지 않으면 자동 적용되지 않는다. */
+const BUILD = (()=>{ const s = document.querySelector('script[src*="app.js"]'); const m = s && s.src.match(/[?&]v=([^&]+)/); return m ? m[1] : ''; })();
+function autoUpdate(){
+  if(!BUILD) return;
+  setInterval(async()=>{
+    try{
+      const r = await fetch('index.html?_=' + Date.now(), {cache:'no-store'});
+      if(!r.ok) return;
+      const m = (await r.text()).match(/app\.js\?v=([^"'&]+)/);
+      if(m && m[1] !== BUILD) location.reload();
+    }catch(e){}
+  }, 60000);
+}
+
 /* ---------- 라우팅 ---------- */
 (function(){
   const admin = qs.get('admin'), screenMode = qs.get('screen'), table = qs.get('table');
-  if(screenMode){ screen(screenMode); }
-  else if(admin!==null){ document.body.classList.add('admin'); adminResume(); }
+  if(screenMode){ screen(screenMode); autoUpdate(); }
+  else if(admin!==null){ document.body.classList.add('admin'); adminResume(); autoUpdate(); }
   else if(table){ attendee(+table); }
   else {
     card(`<h1 class="title">2026 송년의 밤</h1>
