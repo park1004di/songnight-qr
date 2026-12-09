@@ -101,7 +101,7 @@ with sync_playwright() as p:
     # 옛 서버(편집 미지원)는 ok 만 돌려줌 → 저장된 척하지 않고 배포 안내
     api('__oldServer',q='1')
     adm.click('[data-testid=qe-save]')
-    chk(wait_text(adm,'[data-testid=qe-err]','v11-qedit',8000),'옛 서버면 새 버전 배포 안내')
+    chk(wait_text(adm,'[data-testid=qe-err]','최신 서버 파일',8000),'옛 서버면 새 버전 배포 안내')
     chk(adm.input_value('[data-testid=qe-text]')=='양곤의 대표 불탑은?','옛 서버여도 입력 유지')
     api('__oldServer',q='0')
     adm.click('[data-testid=qe-save]')
