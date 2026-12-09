@@ -45,7 +45,7 @@ sheet('tablepw').appendRow(['table', 'pw']); for (let n = 1; n <= 40; n++) sheet
 const PW = {}; for (let n = 1; n <= 40; n++) PW[n] = String(1000 + n * 7);
 const near = (a, b) => Math.abs(a - b) < 1e-9;
 console.log('파일: ' + SRC);
-ok('version v13', call('version').version === 'v13', call('version').version);
+ok('version v14', call('version').version === 'v14', call('version').version);
 call('seedDemo', { pin: PIN });
 ok('PIN 틀리면 거부', call('setJudgeScores', { pin: '0000', scores: [1, 2, 3, 4, 5] }).error === 'auth');
 ok('getJudge PIN 틀리면 거부', call('getJudge', { pin: '0000' }).error === 'auth');

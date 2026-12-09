@@ -1,7 +1,8 @@
 # Apps Script 백엔드 버전 안내 + 배포 절차
 
 > 2026 송년회 QR 시스템 · 2026-12-09 기준
-> **배포본: `docs/apps-script-backend.js` (파일 딱 하나 — 표기 `v13`)** — `?action=version` 이 `v13` 이면 반영 완료
+> **배포본: `docs/apps-script-backend.js` (파일 딱 하나 — 표기 `v14`)** — `?action=version` 이 `v14` 이면 반영 완료
+> v14 = v13(현재 운영) + **퀴즈 받는 중 정답·해설 비공개**. 기능은 v13과 같고 이 한 가지만 다릅니다.
 > v13 = ① **심사위원 점수 저장·비중(%)·결과 공개·우승자 계산**(setJudgeScores·getJudge)
 > ★ **정답(answer·answerText) 자체는 퀴즈가 마감된 뒤에만 나갑니다.** 받는 중(quiz_open)에 정답이 나가 있으면
 > 　 폰 40대의 네트워크 응답으로 정답을 먼저 볼 수 있어 베끼기 방지가 무의미해집니다. (answers 와 함께 적용)
@@ -40,7 +41,7 @@
 2. https://script.google.com → 기존 "2026 송년회 QR" 스크립트 열기.
 3. 편집기 기존 코드 **전부 지우고** 복사한 코드 붙여넣기 → 저장(Ctrl+S).
 4. 배포관리 → 새 버전 → 연필 → 버전 "새 버전" → 배포. (배포 대상·URL은 그대로)
-5. 아래 주소로 확인 → `{"ok":true,"version":"v13",...}` 이면 끝.
+5. 아래 주소로 확인 → `{"ok":true,"version":"v14",...}` 이면 끝.
    https://script.google.com/macros/s/AKfycbwx_appi5DMa-pJ_s-Zu-lSpWpxsOiYxPaXG1qOsUqRrWn3mr0lAe2098vgJ67CDavHjg/exec?action=version
 
 붙여넣어도 **팀명·노래곡·득표·출제 중 문제·빠른 정답 순위·테이블 비밀번호는 유지**됩니다.
@@ -85,7 +86,7 @@
 | 관리자 문제 편집 | 있음 (saveQuestion·deleteQuestion·moveQuestion · 최대 50문제) | **동일** |
 | 테이블별 답안(`answers`) | **없음** | **있음** — 퀴즈 마감(정답 공개) 뒤에만 채워짐 · 받는 중엔 빈 배열 |
 | `selftest` 액션 | 있음 (9항목, 데이터 무변경) | **있음 (10항목)** — '답안 공개 규칙' 항목 추가 |
-| 배포 확인 문자열 | `v11-qedit` | `v13` |
+| 배포 확인 문자열 | `v11-qedit` | `v14` (v13 + 받는 중 정답 비공개) |
 | 심사위원 점수·결과 공개·우승자 | 없음 | 있음 — `setJudgeScores`·`getJudge` (관리자 PIN) |
 
 > `stateVer` · 관리자 응답 `state` · `migrateLegacy` 는 **v8-fast 파일 전용**이며
