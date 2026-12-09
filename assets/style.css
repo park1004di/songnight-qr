@@ -259,3 +259,45 @@ body.screen::before{content:"";position:fixed;inset:0;pointer-events:none;
 .s-vstat.closed{animation:none;border-color:rgba(212,175,94,.5);background:rgba(10,18,48,.55)}
 .s-vstat.closed i{background:var(--gold2);box-shadow:none;animation:none}
 @keyframes vblink{50%{opacity:.25}}
+
+/* 퀴즈 정답 공개: 테이블별 답안 카드 (최대 40개를 한 화면에) */
+.s-inner.ans-on{justify-content:flex-start;padding:3vh 3.4vw 3.4vh}
+.s-inner.ans-on .s-kicker{font-size:2.4vh;margin-bottom:0}
+.s-inner.ans-on .s-title{font-size:4.8vh}
+.s-inner.ans-on .s-orn{margin:.1vh 0 .6vh;width:min(30vw,520px)}
+.s-inner.ans-on .s-q{font-size:3.4vh;line-height:1.3;margin:.2vh 0 1vh;max-width:none}
+.s-inner.ans-on .s-sub{display:none}
+.s-inner.ans-on .s-opts{grid-template-columns:repeat(4,1fr);gap:1vw;max-width:none}
+.s-inner.ans-on .s-opt{font-size:2.6vh;padding:.8vh 1vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.s-inner.ans-on .s-answer{margin-top:1vh;flex-direction:row;align-items:baseline;justify-content:center;gap:1.6vw}
+.s-inner.ans-on .s-answer b{font-size:4vh}.s-inner.ans-on .s-answer small{font-size:2.4vh}
+.s-ans{flex:1;min-height:0;width:100%;display:flex;flex-direction:column;margin-top:1.2vh}
+.s-ans .a-head{font-size:2.4vh;color:var(--cream);margin-bottom:.8vh;display:flex;justify-content:center;align-items:baseline;gap:.6vw}
+.s-ans .a-head b{color:#fff;font-size:2.8vh}.s-ans .a-head b.g{color:var(--gold2)}
+.s-ans .a-head span{margin-left:1.6vw;font-size:1.9vh;color:rgba(247,239,224,.6)}
+.s-ans .a-grid{flex:1;min-height:0;display:grid;grid-template-columns:repeat(var(--cols),minmax(0,1fr));grid-template-rows:repeat(var(--rows),minmax(0,1fr));gap:1vh .8vw;max-height:calc(var(--rows) * 15vh)}
+.a-card{position:relative;min-width:0;min-height:0;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:.4vh;padding:.8vh .8vw;border-radius:10px;
+  border:1.5px solid rgba(247,239,224,.22);background:rgba(255,255,255,.05);color:rgba(247,239,224,.82);overflow:hidden;animation:aPop .45s both}
+.a-card .tb{font-family:'Nanum Myeongjo','Noto Serif CJK KR',serif;font-weight:800;font-size:2.6vh;color:rgba(247,239,224,.75);line-height:1}
+.a-card .tb small{font-size:.62em;margin-left:.15em;font-family:inherit}
+.a-card .av{font-size:3.4vh;font-weight:800;line-height:1.15;max-width:100%;color:#fff;
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;word-break:keep-all;overflow-wrap:anywhere}
+.a-card .av i{font-style:normal;opacity:.5;font-weight:600}
+.a-card .ord{position:absolute;left:.5vw;top:.5vh;font-size:1.6vh;font-weight:800;min-width:2.4vh;height:2.4vh;line-height:2.4vh;border-radius:1.2vh;background:rgba(255,255,255,.12);color:rgba(247,239,224,.8);padding:0 .3vw}
+.a-card .fast{position:absolute;right:.5vw;top:.5vh;font-size:1.7vh;font-weight:900;padding:0 .4vw;height:2.4vh;line-height:2.4vh;border-radius:1.2vh;background:#fff1c2;color:var(--navy)}
+.a-card.ok{border:2px solid #fff1c2;background:linear-gradient(180deg,#f6dc94,var(--gold) 70%,#b9862f);color:var(--navy);box-shadow:0 0 2.2vh rgba(232,200,119,.55)}
+.a-card.ok .tb{color:#5a3d10}.a-card.ok .av{color:var(--navy)}
+.a-card.ok .ord{background:rgba(10,18,48,.18);color:var(--navy)}
+.a-card.ok .fast{background:var(--navy);color:#fff1c2}
+.s-ans.r1 .a-card .av,.s-ans.r2 .a-card .av{font-size:3.8vh}.s-ans.r1 .a-card .tb,.s-ans.r2 .a-card .tb{font-size:3vh}
+.s-ans.r4 .a-card .av{font-size:2.9vh}
+.s-ans.r5 .a-card .av{font-size:2.5vh}.s-ans.r5 .a-card .tb{font-size:2.1vh}.s-ans.r5 .a-card{gap:.2vh;padding:.5vh .6vw}
+.s-ans.r5 .a-grid{gap:.8vh .6vw}
+@keyframes aPop{from{opacity:0;transform:translateY(1vh) scale(.94)}to{opacity:1;transform:none}}
+/* 관리자: 마감 뒤 테이블별 답 */
+.order .ao-sum{font-size:14px;color:var(--cream);margin-bottom:6px}
+.order .ao-row{display:flex;gap:10px;align-items:baseline;padding:5px 8px;border-radius:8px;font-size:15px;border-bottom:1px solid rgba(255,255,255,.08)}
+.order .ao-row span{min-width:78px;color:var(--cream);font-weight:600}
+.order .ao-row b{flex:1;color:#fff;word-break:break-all}
+.order .ao-row.ok{background:rgba(212,175,94,.22)}.order .ao-row.ok b{color:var(--gold2)}
+.order .ao-row em{font-style:normal;color:var(--gold2);font-weight:900}

@@ -1,6 +1,6 @@
 # 노래자랑·퀴즈 메인화면 흐름 (먼저 실행: node tests/mock-server.mjs . 8787 300)
 from playwright.sync_api import sync_playwright
-B='http://127.0.0.1:8787/'
+import os; B=os.environ.get('SN_BASE','http://127.0.0.1:8787/')
 with sync_playwright() as p:
     b=p.chromium.launch(executable_path='/usr/bin/google-chrome',args=['--no-sandbox']); errs=[]
     adm=b.new_page(viewport={'width':820,'height':1100}); scr=b.new_page(viewport={'width':1920,'height':1080}); ph=b.new_page(viewport={'width':390,'height':800})

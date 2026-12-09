@@ -1,6 +1,6 @@
 import sys, time
 from playwright.sync_api import sync_playwright
-B='http://127.0.0.1:8787/'  # 먼저 실행: node tests/mock-server.mjs . 8787 300
+import os; B=os.environ.get('SN_BASE','http://127.0.0.1:8787/')  # 먼저 실행: node tests/mock-server.mjs . 8787 300
 errs=[]
 def chk(cond,msg):
     print(('PASS ' if cond else 'FAIL ')+msg)

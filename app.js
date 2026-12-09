@@ -372,7 +372,7 @@ function adminMain(pin){
         <p class="pane-help">문제를 누르면 바로 출제됩니다. 순서는 자유입니다.</p>
         <div class="q-list" id="qList" data-testid="quiz-list"><p class="muted">문제 목록을 불러오는 중…</p></div>
         <div class="a-sub" id="qLive" data-testid="quiz-live" hidden>
-          <b>제출한 테이블 (먼저 낸 순서)</b>
+          <b>제출한 테이블 (먼저 낸 순서 · 마감 뒤엔 각 답)</b>
           <div id="qOrder" class="order" data-testid="quiz-order">아직 없음</div>
         </div>
       </section>
@@ -652,7 +652,18 @@ function adminRender(failed){
   qLive.hidden = !curQ;
   if(curQ){
     const ao = st._pending ? [] : (st.answerOrder || []);
-    $('qOrder').textContent = ao.length ? ao.map((t,i)=>`${i+1}위 ${t}번`).join('  ·  ') + `  (총 ${ao.length}개 테이블)` : '아직 없음';
+    const al = st._pending || !st.closed ? [] : quizSorted(st.answers);
+    const qq = st.question;
+    if(al.length && qq){
+      // 마감 뒤 서버가 답안을 주면 테이블별 답을 함께 보인다(정답은 ✓, 주관식은 단순 비교라 참고용)
+      const right = al.filter(x=>quizIsRight(qq, x.answer)).length;
+      $('qOrder').innerHTML = `<div class="ao-sum">총 ${al.length}개 테이블 · 정답 ${right}개</div>` + al.map((x,i)=>{
+        const ok = quizIsRight(qq, x.answer);
+        return `<div class="ao-row${ok ? ' ok' : ''}" data-testid="quiz-answer-${esc(x.table)}"><span>${i+1}위 ${esc(x.table)}번</span><b>${esc(quizAnswerLabel(qq, x.answer))}</b>${ok ? '<em>✓</em>' : ''}</div>`;
+      }).join('');
+    } else {
+      $('qOrder').textContent = ao.length ? ao.map((t,i)=>`${i+1}위 ${t}번`).join('  ·  ') + `  (총 ${ao.length}개 테이블)` : '아직 없음';
+    }
   }
 }
 
@@ -780,7 +791,8 @@ function screenBuild(kind, st){
       ${q.type==='mc' ? `<div class="s-opts">${(q.options||[]).map((o,i)=>`<div class="s-opt" data-i="${i}"><b>${i+1}</b> ${esc(o)}</div>`).join('')}</div>`
         : `<p class="s-sub">테이블 폰으로 답을 적어 제출해 주세요</p>`}
       <div class="s-fast" id="sFast" hidden><small>⚡ 빠른 제출 테이블 TOP 5</small><b id="sFastList"></b></div>
-      <div class="s-answer" id="sAnswer" hidden></div>`
+      <div class="s-answer" id="sAnswer" hidden></div>
+      <div class="s-ans" id="sAns" data-testid="screen-answers" hidden></div>`
       : `<p class="s-kicker">${EVENT_KICKER}</p><h1 class="s-title big">퀴즈</h1>${ORN}<p class="s-sub">곧 문제가 나갑니다</p>`;
   } else if(kind==='songmain'){
     inner = `<p class="s-kicker">${EVENT_KICKER}</p>
@@ -792,7 +804,7 @@ function screenBuild(kind, st){
     inner = `<p class="s-kicker">${EVENT_KICKER}</p>
       <h1 class="s-title huge">도전! 퀴즈</h1>${ORN}
       <p class="s-sub">문제가 나오면 테이블 폰으로 답을 제출해 주세요</p>
-      <p class="s-sub">⚡ 정답을 빨리 낸 테이블이 스크린에 소개됩니다</p>`;
+      <p class="s-sub">정답 공개 때 모든 테이블의 답이 스크린에 공개됩니다</p>`;
   } else if(kind==='transit'){
     media = true;
     inner = `<div class="s-transit">
@@ -866,7 +878,56 @@ function screenUpdate(kind, st){
     }
     const hasA = q.answer!==undefined && q.answer!==null && q.answer!=='';
     document.querySelectorAll('.s-opt').forEach(o=>o.classList.toggle('right', reveal && hasA && +o.dataset.i===+q.answer));
+    screenAnswers(q, reveal ? (st.answers||[]) : [], fast);
   }
+}
+/* 퀴즈 정답 공개 때 테이블별 답안 카드.
+   서버는 마감(closed) 뒤에만 answers:[{table,answer,ts}]를 채운다(받는 중엔 빈 배열 — 베끼기 방지).
+   answers가 없으면(이전 서버 포함) 카드 없이 기존 화면 그대로다.
+   카드는 제출 순서대로 놓고, 순번 배지와 "빠른 정답 TOP5" 번개 배지를 카드에 달아 기존 TOP5 줄을 대신한다. */
+function quizNorm(v){ return String(v??'').replace(/\s+/g,'').toLowerCase(); }
+function quizAnswerLabel(q, a){
+  if(q.type==='mc'){ const i = +a; const o = (q.options||[])[i]; return Number.isInteger(i) && o!==undefined ? `${i+1}번 ${o}` : String(a??''); }
+  return String(a??'');
+}
+function quizIsRight(q, a){
+  if(q.answer===undefined || q.answer===null || q.answer==='') return false;
+  if(q.type==='mc') return String(a)!=='' && +a === +q.answer;
+  // 주관식: 공백·대소문자만 무시한 단순 비교. 정확한 채점이 아니라 화면 강조용이다(오타·다른 표기는 사회자가 판단).
+  return quizNorm(a)!=='' && quizNorm(a)===quizNorm(q.answer);
+}
+function quizSorted(list){ return (list||[]).filter(x=>x && x.table!==undefined && x.table!==null && x.table!=='').slice().sort((a,b)=>(+a.ts||0)-(+b.ts||0)); }
+function screenAnswers(q, answers, fast){
+  const box = document.getElementById('sAns'); if(!box) return;
+  const list = quizSorted(answers);
+  const inner = box.closest('.s-inner');
+  const on = list.length > 0;
+  if(inner) inner.classList.toggle('ans-on', on);
+  if(on && fast) fast.hidden = true;   // TOP5 줄은 카드 배지로 흡수
+  const sig = on ? q.id + '|' + list.map(x=>x.table+':'+x.answer).join('|') : '';
+  if(box.dataset.sig === sig) return;
+  box.dataset.sig = sig;
+  box.hidden = !on;
+  if(!on){ box.innerHTML = ''; return; }
+  const n = list.length;
+  const cols = n<=5 ? n : n<=18 ? 6 : 8;   // 1~5개 한 줄, 18개까지 6열(3줄), 40개까지 8열(5줄)
+  const rows = Math.ceil(n/cols);
+  let fastRank = 0, right = 0;
+  const cards = list.map((x,i)=>{
+    const ok = quizIsRight(q, x.answer);
+    if(ok) right++;
+    const fr = ok && fastRank<5 ? ++fastRank : 0;
+    return `<div class="a-card${ok ? ' ok' : ''}" data-table="${esc(x.table)}" data-testid="answer-card-${esc(x.table)}">
+      <span class="ord">${i+1}</span>${fr ? `<span class="fast" title="빠른 정답 ${fr}위">⚡${fr}</span>` : ''}
+      <span class="tb">${esc(x.table)}<small>번 테이블</small></span>
+      <span class="av">${esc(quizAnswerLabel(q, x.answer)) || '<i>(빈 답)</i>'}</span></div>`;
+  }).join('');
+  const hasA = q.answer!==undefined && q.answer!==null && q.answer!=='';
+  box.style.setProperty('--cols', cols);
+  box.style.setProperty('--rows', rows);
+  box.className = 's-ans r' + rows;
+  box.innerHTML = `<div class="a-head">테이블별 답안 <b>${n}</b>개${hasA ? ` · 정답 <b class="g">${right}</b>개` : ''}<span>숫자는 제출 순서 · ⚡ 빠른 정답</span></div>
+    <div class="a-grid">${cards}</div>`;
 }
 function screen(kind){
   const valid = ['auto','idle','vote','quiz','result','transit','songmain','quizmain'];
