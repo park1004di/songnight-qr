@@ -44,7 +44,7 @@ def run(rnd, shots):
     # 투표 열기
     adm.click('[data-testid=act-vote-toggle]')
     chk(wait_text(adm,'[data-testid=admin-mode]','투표 진행'),'관리자 상태줄: 투표 진행')
-    chk(wait_text(scr,'[data-testid=screen-root]','노래자랑 투표',4000),'스크린 자동 투표화면')
+    chk(wait_text(scr,'[data-testid=screen-root]','가왕전 투표',4000),'스크린 자동 투표화면')
     for i,ph in enumerate(phones):
         ph.wait_for_selector('[data-testid=guest-team-1]',timeout=90000)
     # 선택 유지(폴링에도 지워지지 않음)
@@ -97,7 +97,7 @@ def run(rnd, shots):
     if shots: scr.wait_for_timeout(2800); scr.screenshot(path=f'{shots}/screen_transit.png'); adm.screenshot(path=f'{shots}/admin_transit.png')
     # 노래자랑 복귀
     adm.click('[data-testid=act-vote-open-2]')
-    chk(wait_text(scr,'[data-testid=screen-root]','노래자랑 투표',4000),'복귀: 스크린 투표')
+    chk(wait_text(scr,'[data-testid=screen-root]','가왕전 투표',4000),'복귀: 스크린 투표')
     chk(wait_text(phones[0],'[data-testid=guest-body]','투표 완료',90000),'복귀: 이미 투표한 폰은 완료 화면')
     adm.click('[data-testid=tab-song]')
     if shots: adm.screenshot(path=f'{shots}/admin_song.png'); scr.screenshot(path=f'{shots}/screen_vote.png'); phones[0].screenshot(path=f'{shots}/phone_vote.png')

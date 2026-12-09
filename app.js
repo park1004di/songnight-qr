@@ -71,9 +71,9 @@ async function call(action, data, opts){
 
 /* ---------- 공통 도우미 ---------- */
 const MODE_LABEL = {
-  'idle': '⏸ 대기 화면', 'vote:open': '🎤 노래자랑 투표 진행 중', 'vote:closed': '🗳 투표 마감 · 집계 중',
+  'idle': '⏸ 대기 화면', 'vote:open': '🎤 가왕전 투표 진행 중', 'vote:closed': '🗳 투표 마감 · 집계 중',
   'quiz:open': '❓ 퀴즈 진행 중', 'quiz:closed': '✔ 퀴즈 정답 공개', 'transit': '🎬 준비영상 상영 중',
-  'result': '🏆 최종 결과 화면', 'songmain': '🎤 노래자랑 메인화면', 'quizmain': '❓ 퀴즈 메인화면'
+  'result': '🏆 최종 결과 화면', 'songmain': '🎤 가왕전 메인화면', 'quizmain': '❓ 퀴즈 메인화면'
 };
 function modeKey(st){
   const m = st && st.mode || 'idle';
@@ -111,7 +111,7 @@ function tablePw(t){ return localStorage.getItem(PW_KEY(t)) || sessionStorage.ge
 function guestShell(tableNo){
   card(`
     <h1 class="title">2026 송년의 밤</h1>
-    <p class="sub">미얀마 한인회 노래자랑 · 퀴즈 참여</p>
+    <p class="sub">2026년 미얀마 한인회 송년회 가왕전 · 퀴즈 참여</p>
     <div class="tbl-badge">${tableNo}번 테이블</div>
     <div id="body" data-testid="guest-body">불러오는 중…</div>
     <p class="note">한 테이블당 한 번만 참여할 수 있습니다</p>
@@ -120,7 +120,7 @@ function guestShell(tableNo){
 function tableGate(tableNo, msg){
   card(`
     <h1 class="title">2026 송년의 밤</h1>
-    <p class="sub">미얀마 한인회 노래자랑 · 퀴즈 참여</p>
+    <p class="sub">2026년 미얀마 한인회 송년회 가왕전 · 퀴즈 참여</p>
     <div class="tbl-badge">${tableNo}번 테이블</div>
     <p class="lead">테이블 비밀번호 4자리를 입력해 주세요<br><span class="hint">(테이블 QR 스탠드 옆에 적혀 있습니다)</span></p>
     <input class="pin" id="tpw" maxlength="4" inputmode="numeric" autocomplete="off" placeholder="****" data-testid="table-pw">
@@ -159,24 +159,14 @@ async function attendee(tableNo){
   tableGate(tableNo);
 }
 
-/* 폴링 간격(할당량 대비) — Apps Script 총 실행시간 한도:
-   개인 계정 90분/일 · Google Workspace 6시간/일.
-   40대 폰이 5초마다 고르게 부르면 4시간 행사에서 22.8시간분 실행 → 1시간 만에 한도 소진.
-   그래서 "뭔가 진행 중인 동안만" 빠르게, 대기 중에는 느리게 부른다.
-     · 진행 중(투표/퀴즈 열린 상태) : 10초 — 폰이 늦어도 10초 안에 반영(체감 가능)
-     · 대기 중(마감/대기 화면)      : 60초 — 변화가 없으므로 느려도 무해
-   화면(스크린)·관리자는 2~3초 유지 — 그쪽은 사람이 결과를 바로 봐야 한다.
-   계산: node tools/apps-script-runtime-quota.js --call-ms 760 --account workspace */
-const GUEST_POLL_ACTIVE_MS = 10000;   // 투표/퀴즈 진행 중
-const GUEST_POLL_IDLE_MS = 60000;     // 대기·마감
-const GUEST_JITTER_MS = 3000;         // 40대가 동시에 부르지 않게 흔들기
-let guestTimer = null, guestView = '', guestBusy = false, guestLastMode = '';
-/* 진행 중이면 빠르게, 대기 중이면 느리게 폴링(할당량 대비) */
-function guestPollMs(){
-  const k = guestLastMode || '';
-  const active = (k === 'vote:open' || k === 'quiz:open');
-  return active ? GUEST_POLL_ACTIVE_MS : GUEST_POLL_IDLE_MS;
-}
+/* 참석자 폰 폴링: 5초 + 0~1.5초 흔들기.
+   - 대기 화면에서 '투표 열기'·'문제 출제'를 누르면 폰이 최대 약 6.5초 안에 따라와야 한다
+     (60초로 늦추면 관리자가 열어도 폰이 1분 동안 안 바뀌고, 퀴즈 '빠른 제출' 순위가 폴링 운에 좌우된다).
+   - 읽기 비용: getState 는 캐시 1회·속성 0회. 공식 할당량 표의 '하루 90분/6시간'은
+     'Triggers total runtime'(트리거 실행) 항목이며 웹앱 요청 한도로 문서화된 값이 아니다.
+     근거: https://developers.google.com/apps-script/guides/services/quotas */
+const GUEST_POLL_MS = 5000, GUEST_JITTER_MS = 1500;
+let guestTimer = null, guestView = '', guestBusy = false;
 function startGuest(tableNo){
   guestShell(tableNo); guestView = '';
   const tick = async()=>{
@@ -185,7 +175,7 @@ function startGuest(tableNo){
     try{ await guestTick(tableNo); } finally { guestBusy = false; }
   };
   clearTimeout(guestTimer);
-  const loop = async()=>{ await tick(); guestTimer = setTimeout(loop, guestPollMs() + Math.random()*GUEST_JITTER_MS); };
+  const loop = async()=>{ await tick(); guestTimer = setTimeout(loop, GUEST_POLL_MS + Math.random()*GUEST_JITTER_MS); };
   // 첫 조회도 0~1초 흩어서 시작한다(행사장에서 40대가 동시에 QR을 열 때 대비)
   guestTimer = setTimeout(loop, Math.random()*1000);
 }
@@ -197,11 +187,10 @@ async function guestTick(tableNo){
     return;
   }
   const k = modeKey(st);
-  guestLastMode = k;
   const qid = st.question ? st.question.id : '';
   // 이 폰에 남은 "완료" 표시는 서버 기록과 맞을 때만 믿는다(행사 전 초기화 뒤 남은 표시 제거).
   // 방금 보낸 것(60초 이내)은 서버 반영 전이라도 완료로 본다.
-  const fresh = k2 => { const t = +(localStorage.getItem(k2+'_at')||0); return Date.now()-t < Math.max(60000, guestPollMs()*3); };
+  const fresh = k2 => { const t = +(localStorage.getItem(k2+'_at')||0); return Date.now()-t < 60000; };
   const vKey = DONE_KEY(tableNo,'vote'), qKey = DONE_KEY(tableNo,'q_'+qid);
   const serverVoted = Array.isArray(st.votedTables) ? st.votedTables.map(Number).includes(+tableNo) : (+st.voteCount>0);
   if(localStorage.getItem(vKey) && !serverVoted && !fresh(vKey)){ localStorage.removeItem(vKey); }
@@ -219,7 +208,7 @@ async function guestTick(tableNo){
   if(k==='quiz:open' && answered) return guestDone(body, '✅ 제출 완료!', '정답 공개를 기다려 주세요');
   if(k==='quiz:closed') return guestDone(body, '⏰ 답 입력이 마감되었습니다', '스크린에서 정답을 확인해 주세요');
   if(k==='result') return guestDone(body, '🏆 결과 발표 중', '스크린을 봐 주세요');
-  if(k==='songmain') return guestDone(body, '🎤 노래자랑이 곧 시작됩니다', '투표가 열리면 이 화면에 팀 목록이 나옵니다');
+  if(k==='songmain') return guestDone(body, '🎤 가왕전이 곧 시작됩니다', '투표가 열리면 이 화면에 팀 목록이 나옵니다');
   if(k==='quizmain') return guestDone(body, '❓ 퀴즈가 곧 시작됩니다', '문제가 나오면 이 화면에서 바로 답할 수 있습니다');
   body.innerHTML = '<p class="lead">⏳ 운영진이 준비 중입니다.<br>조금만 기다려 주세요</p>';
 }
@@ -359,7 +348,7 @@ function adminMain(pin){
         <span class="a-sync" id="aSync"></span>
       </div>
       <nav class="tabs" role="tablist">
-        <button class="tab on" data-tab="song" role="tab" data-testid="tab-song">🎤 노래자랑</button>
+        <button class="tab on" data-tab="song" role="tab" data-testid="tab-song">🎤 가왕전</button>
         <button class="tab" data-tab="quiz" role="tab" data-testid="tab-quiz">❓ 퀴즈</button>
         <button class="tab" data-tab="transit" role="tab" data-testid="tab-transit">🎬 준비영상</button>
       </nav>
@@ -367,7 +356,7 @@ function adminMain(pin){
 
     <main class="a-body">
       <section class="pane" id="pane-song" data-pane="song">
-        <button class="btn ghost main-btn" data-act="songMain" data-testid="act-song-main">📺 노래자랑 메인화면 스크린에 띄우기</button>
+        <button class="btn ghost main-btn" data-act="songMain" data-testid="act-song-main">📺 가왕전 메인화면 스크린에 띄우기</button>
         <p class="pane-help">팀 카드를 누르면 스크린에 그 팀이 크게 강조됩니다. 득표와는 관계없습니다.</p>
         <div class="team-grid" id="teamGrid" data-testid="team-grid"></div>
         <div class="a-voted" data-testid="vote-status">
@@ -394,7 +383,7 @@ function adminMain(pin){
         <div class="a-sub">
           <b>다음에 이어서 누를 버튼</b>
           <div class="row2">
-            <button class="btn ghost" data-act="voteOpen" data-testid="act-vote-open-2">🎤 노래자랑 투표 열기</button>
+            <button class="btn ghost" data-act="voteOpen" data-testid="act-vote-open-2">🎤 가왕전 투표 열기</button>
             <button class="btn ghost" data-goto="quiz" data-testid="goto-quiz">❓ 퀴즈 탭으로</button>
           </div>
         </div>
@@ -433,7 +422,7 @@ function adminMain(pin){
       </div>
       <div class="dock" data-dock="quiz" hidden>
         <button class="btn" data-act="reveal" data-testid="act-reveal">✔ 정답 공개 · 마감</button>
-        <button class="btn ghost" data-act="backToVote" data-testid="act-back-vote">↩ 노래자랑 메인으로</button>
+        <button class="btn ghost" data-act="backToVote" data-testid="act-back-vote">↩ 가왕전 메인으로</button>
       </div>
       <div class="dock" data-dock="transit" hidden>
         <button class="btn" data-act="transit" data-testid="act-transit-dock">🎬 준비영상 띄우기</button>
@@ -513,10 +502,10 @@ async function adminClick(e){
     return adminDo(t, 'setMode', {mode:'vote', open}, {mode:'vote', closed:!open}, open ? '✅ 투표를 열었습니다' : '✅ 투표를 마감했습니다');
   }
   if(act==='voteOpen')
-    return adminDo(t, 'setMode', {mode:'vote', open:true}, {mode:'vote', closed:false}, '✅ 노래자랑 투표를 열었습니다');
-  // 퀴즈 뒤 복귀는 투표를 열지 않고 노래자랑 메인화면으로만 돌린다(투표는 "투표 열기"를 눌렀을 때만)
+    return adminDo(t, 'setMode', {mode:'vote', open:true}, {mode:'vote', closed:false}, '✅ 가왕전 투표를 열었습니다');
+  // 퀴즈 뒤 복귀는 투표를 열지 않고 가왕전 메인화면으로만 돌린다(투표는 "투표 열기"를 눌렀을 때만)
   if(act==='backToVote'){
-    const r = await adminDo(t, 'setMode', {mode:'songmain', open:false}, {mode:'songmain', closed:true}, '✅ 스크린을 노래자랑 메인화면으로 돌렸습니다 (투표는 닫힌 상태)');
+    const r = await adminDo(t, 'setMode', {mode:'songmain', open:false}, {mode:'songmain', closed:true}, '✅ 스크린을 가왕전 메인화면으로 돌렸습니다 (투표는 닫힌 상태)');
     if(r.ok) adminTab('song');
     return r;
   }
@@ -526,7 +515,7 @@ async function adminClick(e){
   }
   if(act==='transit') return adminDo(t, 'setMode', {mode:'transit', open:true}, {mode:'transit', closed:false}, '✅ 스크린에 준비영상을 띄웠습니다');
   if(act==='result')  return adminDo(t, 'setMode', {mode:'result', open:true}, {mode:'result', closed:false}, '✅ 최종 결과 화면을 띄웠습니다');
-  if(act==='songMain') return adminDo(t, 'setMode', {mode:'songmain', open:false}, {mode:'songmain', closed:true}, '✅ 스크린에 노래자랑 메인화면을 띄웠습니다');
+  if(act==='songMain') return adminDo(t, 'setMode', {mode:'songmain', open:false}, {mode:'songmain', closed:true}, '✅ 스크린에 가왕전 메인화면을 띄웠습니다');
   if(act==='quizMain') return adminDo(t, 'setMode', {mode:'quizmain', open:false}, {mode:'quizmain', closed:true}, '✅ 스크린에 퀴즈 메인화면을 띄웠습니다');
   if(act==='idle')    return adminDo(t, 'setMode', {mode:'idle', open:false}, {mode:'idle', closed:true}, '✅ 대기 화면으로 바꿨습니다');
   if(act==='hlClear') return adminDo(t, 'highlight', {team:''}, {highlightTeam:''}, '✅ 강조를 해제했습니다');
@@ -727,46 +716,89 @@ function screenOffline(){
   el.textContent = off ? '연결 재시도 중…' : '';
   el.style.display = off ? 'block' : 'none';
 }
+/* 대기화면 움직이는 이미지: 파일 이름은 assets/waiting.gif 하나로 고정한다.
+   같은 이름으로 덮어쓰기만 하면 교체된다(?v= 갱신 불필요). waiting.gif 가 없으면 assets/waiting.mp4 를 쓴다.
+   스크린은 1분마다 파일의 ETag(서버가 주는 파일 지문)를 확인해, 바뀌면 새 주소로 다시 불러온다. */
+const WAIT_FILES = ['assets/waiting.gif', 'assets/waiting.mp4'];
+const W = { file:'', tag:'' };
+async function waitProbe(){
+  for(const f of WAIT_FILES){
+    try{
+      const r = await fetch(f + '?_=' + Date.now(), {method:'HEAD', cache:'no-store'});
+      if(r.ok){ return { file:f, tag:(r.headers.get('etag')||r.headers.get('last-modified')||r.headers.get('content-length')||'1').replace(/[^\w-]/g,'') }; }
+    }catch(e){}
+  }
+  return null;
+}
+function waitMediaHtml(){
+  if(!W.file) return '<div class="s-wmedia" id="sWMedia"></div>';
+  const src = W.file + '?w=' + W.tag;
+  return `<div class="s-wmedia" id="sWMedia">${W.file.endsWith('.mp4')
+    ? `<video class="wait-media" src="${src}" autoplay muted loop playsinline></video>`
+    : `<img class="wait-bg" src="${src}" alt=""><img class="wait-media" src="${src}" alt="">`}</div>`;
+}
+async function waitRefresh(){
+  const r = await waitProbe();
+  if(!r) return;
+  if(r.file===W.file && r.tag===W.tag) return;
+  W.file = r.file; W.tag = r.tag;
+  const box = document.getElementById('sWMedia');
+  if(box) box.outerHTML = waitMediaHtml();
+}
+function screenFonts(){
+  if(document.getElementById('sFonts')) return;
+  // 스크린 전용 제목 글꼴(참석자 폰에는 싣지 않는다). 못 받으면 PC의 명조 글꼴로 대신 보인다.
+  const l = h('link', {id:'sFonts', rel:'stylesheet', href:'https://fonts.googleapis.com/css2?family=Nanum+Myeongjo:wght@800&display=swap'});
+  document.head.appendChild(l);
+}
+const EVENT_KICKER = '2026년 미얀마 한인회 송년회';
+const ORN = '<div class="s-orn"><i></i><b>✦</b><i></i></div>';
+const STAGE_HTML = '<div class="s-stage" id="sStage" hidden><small>지금 무대</small><b id="sStageName"></b><span id="sStageSong"></span></div>';
 function screenBuild(kind, st){
   document.body.classList.add('screen');
+  screenFonts();
   const teams = st.teams || [];
-  let inner = '';
+  const dense = teams.length > 6 ? (teams.length > 9 ? ' dense2' : ' dense') : '';
+  let inner = '', media = false;
   if(kind==='vote' || kind==='result'){
-    inner = `<h1 class="s-title">${kind==='vote' ? '🎤 노래자랑 투표' : '🏆 최종 결과'}</h1>
+    inner = `<p class="s-kicker">${EVENT_KICKER}</p>
+      <h1 class="s-title">${kind==='vote' ? '가왕전 투표' : '가왕전 최종 결과'}</h1>${ORN}
       <p class="s-sub" id="sSub"></p>
-      <div class="s-stage" id="sStage" hidden><small>지금 무대</small><b id="sStageName"></b><span id="sStageSong"></span></div>
-      <div class="s-teams${kind==='vote' ? ' novote' : ''}" id="sTeams">${teams.map((t,i)=>`
+      ${kind==='vote' ? STAGE_HTML : ''}
+      <div class="s-teams${kind==='vote' ? ' novote' : ''}${dense}" id="sTeams">${teams.map((t,i)=>`
         <div class="s-team" data-i="${i}"><span class="no">${i+1}</span><span class="nm">${esc(t.name)}</span>
         ${kind==='result' ? '<span class="bar"><i></i></span><b class="vt">0</b>' : `<span class="sg">${esc(t.song||'')}</span>`}</div>`).join('')}</div>`;
   } else if(kind==='quiz'){
     const q = st.question;
-    inner = q ? `<h1 class="s-title">❓ 퀴즈 ${esc(q.idx)}</h1>
+    inner = q ? `<p class="s-kicker">${EVENT_KICKER}</p><h1 class="s-title">퀴즈 ${esc(q.idx)}</h1>${ORN}
       <div class="s-q">${esc(q.text)}</div>
       ${q.type==='mc' ? `<div class="s-opts">${(q.options||[]).map((o,i)=>`<div class="s-opt" data-i="${i}"><b>${i+1}</b> ${esc(o)}</div>`).join('')}</div>`
         : `<p class="s-sub">테이블 폰으로 답을 적어 제출해 주세요</p>`}
       <div class="s-fast" id="sFast" hidden><small>⚡ 빠른 제출 테이블 TOP 5</small><b id="sFastList"></b></div>
       <div class="s-answer" id="sAnswer" hidden></div>`
-      : `<h1 class="s-title">❓ 퀴즈</h1><p class="s-sub">곧 문제가 나갑니다</p>`;
+      : `<p class="s-kicker">${EVENT_KICKER}</p><h1 class="s-title big">퀴즈</h1>${ORN}<p class="s-sub">곧 문제가 나갑니다</p>`;
   } else if(kind==='songmain'){
-    inner = `<p class="s-sub">2026 송년의 밤</p>
-      <h1 class="s-title">🎤 노래자랑</h1>
-      <div class="s-stage" id="sStage" hidden><small>지금 무대</small><b id="sStageName"></b><span id="sStageSong"></span></div>
-      <div class="s-lineup">${teams.map((t,i)=>`<div class="s-li"><span class="no">${i+1}</span><span class="nm">${esc(t.name)}</span><span class="sg">${esc(t.song||'')}</span></div>`).join('')}</div>
-      <p class="s-sub">공연이 끝나면 테이블 폰으로 투표해 주세요</p>`;
+    inner = `<p class="s-kicker">${EVENT_KICKER}</p>
+      <h1 class="s-title big">가왕전</h1>${ORN}
+      ${STAGE_HTML}
+      <div class="s-lineup${dense}">${teams.map((t,i)=>`<div class="s-li" data-i="${i}"><span class="no">${i+1}</span><span class="nm">${esc(t.name)}</span><span class="sg">${esc(t.song||'')}</span></div>`).join('')}</div>
+      <p class="s-sub s-foot">공연이 끝나면 테이블 폰으로 투표해 주세요</p>`;
   } else if(kind==='quizmain'){
-    inner = `<p class="s-sub">2026 송년의 밤</p>
-      <h1 class="s-title big">❓ 도전! 퀴즈</h1>
+    inner = `<p class="s-kicker">${EVENT_KICKER}</p>
+      <h1 class="s-title huge">도전! 퀴즈</h1>${ORN}
       <p class="s-sub">문제가 나오면 테이블 폰으로 답을 제출해 주세요</p>
       <p class="s-sub">⚡ 정답을 빨리 낸 테이블이 스크린에 소개됩니다</p>`;
   } else if(kind==='transit'){
+    media = true;
     inner = `<div class="s-transit">
       <video id="sVideo" src="assets/transit-video.mp4" autoplay muted loop playsinline></video>
-      <div class="s-wait" id="sWait"><div class="spark"></div><h1 class="s-title">잠시 후 시작합니다</h1><p class="s-sub">2026 송년의 밤</p></div></div>`;
+      <div class="s-wait" id="sWait">${waitMediaHtml()}<h1 class="s-cap">잠시 후 시작합니다</h1></div></div>`;
   } else {
-    inner = `<h1 class="s-title big">2026 송년의 밤</h1><p class="s-sub">미얀마 한인회 송년회</p>
-      <div class="s-stage" id="sStage" hidden><small>지금 무대</small><b id="sStageName"></b><span id="sStageSong"></span></div>`;
+    media = true;
+    inner = `<div class="s-idle">${waitMediaHtml()}<h1 class="s-sr">2026 미얀마 한인회 송년의 밤</h1>
+      <div class="s-stage s-stage-ov" id="sStage" hidden><small>지금 무대</small><b id="sStageName"></b><span id="sStageSong"></span></div></div>`;
   }
-  $app.innerHTML = `<div class="s-frame" data-testid="screen-root" data-kind="${kind}"><div class="s-inner">${inner}</div></div>`;
+  $app.innerHTML = `<div class="s-frame${media ? ' media' : ''}" data-testid="screen-root" data-kind="${kind}"><div class="s-inner">${inner}</div></div>`;
   const v = document.getElementById('sVideo');
   if(v){
     const showWait = ()=>{ const w = document.getElementById('sWait'); if(!w || !v.isConnected) return; v.style.display='none'; w.style.display='flex'; };
@@ -826,8 +858,12 @@ function screenUpdate(kind, st){
 function screen(kind){
   const valid = ['auto','vote','quiz','result','transit','songmain','quizmain'];
   const fixed = valid.includes(kind) ? kind : 'auto';
-  screenTick(fixed);
-  setInterval(()=>screenTick(fixed), SCREEN_POLL_MS);
+  // 대기 이미지 주소를 먼저 확인한 뒤 화면을 그린다(1.5초 안에 답이 없으면 그냥 시작)
+  Promise.race([waitRefresh(), new Promise(r=>setTimeout(r,1500))]).finally(()=>{
+    screenTick(fixed);
+    setInterval(()=>screenTick(fixed), SCREEN_POLL_MS);
+  });
+  setInterval(waitRefresh, 60000);
 }
 
 /* ---------- 새 버전 자동 적용 ----------
