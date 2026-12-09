@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>2026 송년회 당일 비상 대응 카드</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+  @page { size: A4; margin: 10mm 9.5mm; }
+  :root{
+    --paper:#ffffff;
+    --ink:#171a24;
+    --ink-soft:#4a5163;
+    --line:#d8dbe4;
+    --band:#171a24;
+    --gold:#8a6a1f;
+    --gold-soft:#f3e9cf;
+    --alert:#a32b1c;
+    --alert-soft:#fbeae7;
+    --go:#1d5c46;
+    --go-soft:#e7f1ec;
+    --body:"Noto Sans KR",-apple-system,"Malgun Gothic",sans-serif;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0;background:var(--paper);color:var(--ink);
+    font:400 8.8pt/1.42 var(--body);
+    -webkit-print-color-adjust:exact;print-color-adjust:exact;
+  }
+  .sheet{width:100%}
+
+  header.band{
+    background:var(--band);color:#fff;border-radius:6px;
+    padding:5.4mm 6.5mm 5mm;display:flex;align-items:flex-end;justify-content:space-between;gap:6mm;
+  }
+  header.band h1{
+    margin:0;font-size:16.5pt;font-weight:900;letter-spacing:-.02em;line-height:1.12;
+  }
+  header.band .sub{margin:1.4mm 0 0;font-size:8.4pt;color:#d7d3c4;font-weight:500}
+  header.band .meta{text-align:right;font-size:8pt;color:#d7d3c4;line-height:1.6;white-space:nowrap}
+  header.band .meta b{color:var(--gold-soft);font-weight:700}
+
+  .strip{
+    display:grid;grid-template-columns:repeat(4,1fr);gap:2.8mm;margin:3mm 0 3mm;
+  }
+  .strip div{
+    border:1px solid var(--line);border-radius:5px;padding:2.4mm 3mm;background:#fbfbfd;
+  }
+  .strip span{display:block;font-size:7.8pt;color:var(--ink-soft);font-weight:500;letter-spacing:.02em}
+  .strip b{display:block;font-size:10.4pt;font-weight:900;margin-top:.6mm;letter-spacing:-.01em}
+  .strip em{display:block;font-style:normal;font-size:7.6pt;color:var(--ink-soft);margin-top:.5mm}
+
+  main{display:grid;grid-template-columns:1.02fr .98fr;gap:5mm}
+
+  section{margin-bottom:3mm;break-inside:avoid}
+  h2{
+    font-size:9.8pt;font-weight:900;margin:0 0 1.8mm;letter-spacing:-.01em;
+    display:flex;align-items:center;gap:2mm;
+  }
+  h2::before{content:"";width:3.4mm;height:3.4mm;background:var(--gold);border-radius:1mm;flex:none}
+  h2 small{margin-left:auto;font-size:7.4pt;font-weight:500;color:var(--ink-soft)}
+
+  table{width:100%;border-collapse:collapse;font-size:8.6pt}
+  th,td{text-align:left;padding:1.2mm 1.8mm;border-bottom:1px solid var(--line);vertical-align:top}
+  th{font-size:7.5pt;font-weight:700;color:var(--ink-soft);background:#f5f6f9;border-bottom:1.5px solid #c3c7d3}
+  td.k{font-weight:700;white-space:nowrap}
+  code{font-family:"Noto Sans KR",inherit;font-weight:700;color:var(--gold);font-size:8.4pt}
+
+  .flow{list-style:none;margin:0;padding:0;font-size:8.6pt}
+  .flow li{display:flex;gap:2.2mm;padding:.9mm 0;border-bottom:1px dashed var(--line)}
+  .flow li:last-child{border-bottom:0}
+  .flow i{
+    font-style:normal;flex:none;width:4.8mm;height:4.8mm;border-radius:50%;
+    background:var(--band);color:#fff;font-size:6.9pt;font-weight:700;
+    display:flex;align-items:center;justify-content:center;margin-top:.4mm;
+  }
+  .flow b{font-weight:700}
+  .flow em{font-style:normal;color:var(--ink-soft);font-size:8pt}
+
+  .alert{border:1px solid #e7c3bc;background:var(--alert-soft);border-radius:5px;padding:2.1mm 2.6mm;margin-bottom:1.9mm}
+  .alert b{color:var(--alert);font-weight:900;font-size:9pt;display:block;margin-bottom:1mm}
+  .alert ul{margin:0;padding-left:4mm;font-size:8.2pt}
+  .alert li{margin-bottom:.9mm}
+  .alert li:last-child{margin-bottom:0}
+  .alert code{color:var(--alert)}
+
+  .ok{border:1px solid #bcd8cb;background:var(--go-soft);border-radius:5px;padding:2.1mm 2.6mm}
+  .ok b{color:var(--go);font-weight:900;font-size:9pt;display:block;margin-bottom:1mm}
+  .ok ul{margin:0;padding-left:4mm;font-size:8.2pt}
+
+  .addr{
+    font-size:8.1pt;background:#f5f6f9;border:1px solid var(--line);border-radius:5px;padding:2.3mm 2.8mm;
+  }
+  .addr div{display:flex;gap:2mm;padding:.9mm 0;align-items:baseline}
+  .addr div + div{border-top:1px solid var(--line)}
+  .addr b{flex:none;width:11mm;font-weight:900;color:var(--band)}
+  .addr span{font-weight:700;color:var(--gold);word-break:break-all}
+
+  footer{
+    margin-top:2.8mm;border-top:2px solid var(--band);padding-top:2.2mm;
+    display:flex;justify-content:space-between;gap:4mm;font-size:7.6pt;color:var(--ink-soft);
+  }
+  footer b{color:var(--ink)}
+  .sign{display:flex;gap:6mm}
+  .sign i{display:block;border-bottom:1px solid var(--ink);min-width:24mm;margin-bottom:.8mm}
+  .sign em{font-style:normal;font-size:7.2pt}
+</style>
+</head>
+<body>
+<div class="sheet">
+
+  <header class="band">
+    <div>
+      <h1>송년회 당일 비상 대응 카드</h1>
+      <p class="sub">2026 미얀마 한인회 송년회 · QR 투표·퀴즈 · 12월 26일(토) 롯데호텔 양곤 크리스탈볼룸</p>
+    </div>
+    <div class="meta">
+      <b>한 장 인쇄 → 운영진 1인에게 맡기기</b><br>
+      운영진 대표 · 관리자 PIN <b>1226</b>
+    </div>
+  </header>
+
+  <div class="strip">
+    <div><span>A 관리자</span><b>운영 조작</b><em>핀 1226</em></div>
+    <div><span>B 스크린</span><b>대형 화면</b><em>2초 폴링</em></div>
+    <div><span>C 참가자</span><b>테이블 폰</b><em>QR 스캔</em></div>
+    <div><span>전체 흐름</span><b>곡 전부 → 투표</b><em>투표는 마지막</em></div>
+  </div>
+
+  <main>
+    <div>
+      <section>
+        <h2>당일 진행 순서 <small>이 순서로만 누릅니다</small></h2>
+        <ol class="flow">
+          <li><i>1</i><div><b>노래자랑 메인화면</b> 띄우기 <em>— 팀 카드 눌러 "지금 무대" 강조, 곡마다 교체</em></div></li>
+          <li><i>2</i><div><b>중간 퀴즈</b> (있다면) <em>— 퀴즈 메인화면 → 문제 출제 → 정답 공개 → "노래자랑 메인으로"</em></div></li>
+          <li><i>3</i><div><b>모든 곡 종료 후</b> [🗳 투표 열기] <em>— 이때만 폰에 투표 화면. 득표수는 안 보임</em></div></li>
+          <li><i>4</i><div><b>투표 마감하기</b> → <b>최종 결과 화면</b> <em>— 여기서만 득표수가 공개</em></div></li>
+          <li><i>5</i><div><b>수동 집계 시작</b> <em>— 당일 21:00, votes 탭 + 수기집계 양식</em></div></li>
+        </ol>
+      </section>
+
+      <section>
+        <h2>화면 전환 버튼 <small>누르면 그 화면으로 갑니다 (토글 아님)</small></h2>
+        <table>
+          <thead><tr><th style="width:34%">버튼</th><th>나오는 화면</th><th style="width:22%">참석자 폰</th></tr></thead>
+          <tbody>
+            <tr><td class="k">📺 노래자랑 메인화면</td><td>출연 팀·노래 목록 + 지금 무대</td><td>곧 시작 안내</td></tr>
+            <tr><td class="k">📺 퀴즈 메인화면</td><td>도전! 퀴즈 안내</td><td>곧 시작 안내</td></tr>
+            <tr><td class="k">팀 카드 클릭</td><td>그 팀이 크게 강조</td><td>변화 없음</td></tr>
+            <tr><td class="k">🗳 투표 열기</td><td>팀 이름만 (득표수 숨김)</td><td>투표 선택 화면</td></tr>
+            <tr><td class="k">🗳 투표 마감하기</td><td>집계 안내</td><td>마감 안내</td></tr>
+            <tr><td class="k">❓ 문제 출제</td><td>퀴즈 문제</td><td>문제 풀이</td></tr>
+            <tr><td class="k">✔ 정답 공개·마감</td><td>정답 공개</td><td>제출 마감</td></tr>
+            <tr><td class="k">↩ 노래자랑 메인으로</td><td>노래자랑 메인</td><td>곧 시작 안내</td></tr>
+            <tr><td class="k">🏆 최종 결과</td><td>득표수 공개</td><td>결과 발표 중</td></tr>
+            <tr><td class="k">⏸ 전체 대기</td><td>대기 안내</td><td>대기 안내</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section>
+        <h2>화면 주소 (복사해 둘 것)</h2>
+        <div class="addr">
+          <div><b>A 관리자</b><span>https://park1004di.github.io/songnight-qr/?admin=1</span></div>
+          <div><b>B 스크린</b><span>https://park1004di.github.io/songnight-qr/?screen=auto</span></div>
+          <div><b>C 참가자</b><span>QR 스캔 → 테이블 비밀번호 4자리 (QR 스탠드에 적혀 있음)</span></div>
+          <div><b>서버 상태</b><span>…/exec?action=version → "v10-final"</span></div>
+        </div>
+      </section>
+    </div>
+
+    <div>
+      <section>
+        <h2>비상 상황별 즉시 대응</h2>
+
+        <div class="alert">
+          <b>폰에서 투표가 안 될 때 (통신 차단)</b>
+          <ul>
+            <li>원인: 일부 통신사가 모바일 데이터 차단 → <b>와이파이·운영진 폰</b>으로 대체.</li>
+            <li>통신사별로 적어 둠(MPT / ATOM / Mytel) → 서버 선택 판단용</li>
+            <li>대체: 운영진 폰으로 그 테이블 투표 / URL(<code>?table=N&amp;pw=XXXX</code>) 전달</li>
+          </ul>
+        </div>
+
+        <div class="alert">
+          <b>스크린이 안 바뀔 때</b>
+          <ul>
+            <li>B 화면 새로고침. 서버 오류면 <code>?action=version</code> 으로 살아있는지 확인.</li>
+            <li>연결 끊김 표시 → 서버 문제 → 아래 "전체 서비스 불가".</li>
+          </ul>
+        </div>
+
+        <div class="alert">
+          <b>투표 눌렀는데 득표가 안 올라갈 때</b>
+          <ul>
+            <li>폼의 <b>"투표 완료" 화면을 우선 신뢰</b>. 10초 뒤 관리자 화면 확인.</li>
+            <li>여전히 안 보이면 그 테이블만 재투표 허용 — 중복은 서버가 막음.</li>
+          </ul>
+        </div>
+
+        <div class="alert">
+          <b>전체 서비스 불가 (백엔드 장애)</b>
+          <ul>
+            <li><b>즉시 수기 집계로 전환</b> — 서버 복구 기다리지 않는다.</li>
+            <li>votes 탭(자동 기록) + 태블릿 1대로 수집 → 수기집계 양식으로 옮겨 적기.</li>
+            <li>정산은 마감 후. 스크린·사진 촬영 등 프로그램 진행 우선.</li>
+          </ul>
+        </div>
+
+        <div class="ok">
+          <b>수기 집계 전환 기준</b>
+          <ul>
+            <li>한 테이블이라도 투표가 안 되면 → 그 테이블만 수기</li>
+            <li>서버 <code>version</code>·<code>selftest</code> 응답 없음 → 전체 전환</li>
+            <li>QR 스탠드의 비밀번호 40개는 그 자리에서 읽어 쓴다</li>
+          </ul>
+        </div>
+      </section>
+
+      <section>
+        <h2>대기 화면 · 최종 결과만 기억</h2>
+        <table>
+          <tbody>
+            <tr><td class="k">"곧 시작됩니다"</td><td>정상 — 프로그램 진행 중</td></tr>
+            <tr><td class="k">"운영진이 준비 중"</td><td>정상 — 대기 화면</td></tr>
+            <tr><td class="k">"연결을 기다리는 중"</td><td>통신 지연 — 자동 재시도 중</td></tr>
+            <tr><td class="k">"이미 투표한 테이블"</td><td>정상 — 1테이블 1표 규칙</td></tr>
+          </tbody>
+        </table>
+      </section>
+    </div>
+  </main>
+
+  <footer>
+    <div class="sign">
+      <div><i></i><em>운영진 이름 / 연락처</em></div>
+      <div><i></i><em>수기집계 담당</em></div>
+      <div><i></i><em>백업 담당 (태블릿·충전기)</em></div>
+    </div>
+    <div style="text-align:right"><b>송년회 운영진용 · 2026-12-26</b><br>최신본은 저장소 docs/rehearsal-runbook.md</div>
+  </footer>
+
+</div>
+</body>
+</html>
