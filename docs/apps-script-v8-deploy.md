@@ -1,8 +1,11 @@
 # Apps Script 백엔드 버전 안내 + 배포 절차
 
 > 2026 송년회 QR 시스템 · 2026-12-09 기준
-> **배포본: `docs/apps-script-backend.js` (파일 딱 하나 — 표기 `v12`)** — `?action=version` 이 `v12` 이면 반영 완료
-> v12 = ① 퀴즈 마감(정답 공개) 뒤에 **테이블별 답안**(`answers`)을 getState 로 내려준다 — 형식 `[{table: 3, answer: "양곤", ts: 1765...}]`
+> **배포본: `docs/apps-script-backend.js` (파일 딱 하나 — 표기 `v13`)** — `?action=version` 이 `v13` 이면 반영 완료
+> v13 = ① **심사위원 점수 저장·비중(%)·결과 공개·우승자 계산**(setJudgeScores·getJudge)
+> ★ **정답(answer·answerText) 자체는 퀴즈가 마감된 뒤에만 나갑니다.** 받는 중(quiz_open)에 정답이 나가 있으면
+> 　 폰 40대의 네트워크 응답으로 정답을 먼저 볼 수 있어 베끼기 방지가 무의미해집니다. (answers 와 함께 적용)
+> ② 그 위 v12 = 퀴즈 마감(정답 공개) 뒤에 **테이블별 답안**(`answers`)을 getState 로 내려준다 — 형식 `[{table: 3, answer: "양곤", ts: 1765...}]`
 > 　　★ 답을 받는 중(quiz_open)에는 **항상 빈 배열**이다. getState 는 누구나 볼 수 있어서 받는 중에 내려주면 베낄 수 있다.
 > 　　 객관식 `answer` 는 보기 번호(0부터) 숫자, 주관식은 글자 그대로 · 지금 출제된 문제의 제출분만 · 제출 순서(ts 오름차순)
 > ② 그 위 v11-qedit = 관리자 화면에서 퀴즈 문제 추가·수정·삭제·순서 변경(saveQuestion·deleteQuestion·moveQuestion)
@@ -20,7 +23,7 @@
 | 같은 날 다른 시점 재실측 | — | 평균 778ms · 중앙 799ms · 최소 557ms · 최대 939ms (8회) |
 | 요청당 시트 읽기 | 2~4회 | **0회** (기록용 쓰기만) |
 
-| 항목 | 배포 전 | 배포 후(v12) |
+| 항목 | 배포 전 | 배포 후(v13) |
 |---|---|---|
 | 팀명·노래곡 | 유지 | **유지** (5팀 + 노래곡 그대로) |
 | 출제 중 문제 | 유지 | **유지** (q1 그대로) |
@@ -37,7 +40,7 @@
 2. https://script.google.com → 기존 "2026 송년회 QR" 스크립트 열기.
 3. 편집기 기존 코드 **전부 지우고** 복사한 코드 붙여넣기 → 저장(Ctrl+S).
 4. 배포관리 → 새 버전 → 연필 → 버전 "새 버전" → 배포. (배포 대상·URL은 그대로)
-5. 아래 주소로 확인 → `{"ok":true,"version":"v12",...}` 이면 끝.
+5. 아래 주소로 확인 → `{"ok":true,"version":"v13",...}` 이면 끝.
    https://script.google.com/macros/s/AKfycbwx_appi5DMa-pJ_s-Zu-lSpWpxsOiYxPaXG1qOsUqRrWn3mr0lAe2098vgJ67CDavHjg/exec?action=version
 
 붙여넣어도 **팀명·노래곡·득표·출제 중 문제·빠른 정답 순위·테이블 비밀번호는 유지**됩니다.
@@ -48,7 +51,7 @@
 - 공식 할당량 표: https://developers.google.com/apps-script/guides/services/quotas
   - **Properties read/write: 50,000 / day (개인 계정) · 500,000 / day (Workspace)**
   - **CacheService 행은 표에 없음** → 캐시 읽기의 일일 한도는 문서화된 것이 아닙니다.
-- 속성 읽기는 v12 기준 **요청당 0회**(캐시 1회) → 속성 한도에서는 자유입니다.
+- 속성 읽기는 v13 기준 **요청당 0회**(캐시 1회) → 속성 한도에서는 자유입니다.
 - **'하루 90분 / 6시간'은 웹앱 요청 한도가 아닙니다.** 공식 표에서 이 값의 행 이름은 `Triggers total runtime`(시간·이벤트 트리거로 도는 실행)입니다.
   우리 서버는 트리거가 아니라 웹앱(doGet) 요청으로만 돌고, 웹앱 요청의 일일 총 실행시간은 표에 수치가 없습니다.
   또 726ms 는 미얀마→Google 왕복 시간이라 서버가 실제로 계산한 시간은 이보다 훨씬 짧습니다
@@ -68,9 +71,9 @@
   퀴즈 '빠른 제출' 순위가 폴링 타이밍 운에 좌우됩니다.
 - **계정 유형(개인/Workspace)은 알아 두면 좋지만 리허설을 막는 요소는 아닙니다.** 리허설(12/19)에서 40대로 실측하면 확정됩니다.
 
-## v11-qedit(운영 중) 와 v12(배포본) 의 차이 — 정확한 목록
+## v11-qedit(운영 중) 와 v13(배포본) 의 차이 — 정확한 목록
 
-| | v11-qedit (운영 중) | v12 (배포본) |
+| | v11-qedit (운영 중) | v13 (배포본) |
 |---|---|---|
 | 읽기 경로 | 시트 0회 · **속성 0회 · 캐시 1회** | **동일** |
 | 표 비밀번호 | 미등록 표 거부 + 동시 로그인 미러 병합 | **동일** |
@@ -82,16 +85,19 @@
 | 관리자 문제 편집 | 있음 (saveQuestion·deleteQuestion·moveQuestion · 최대 50문제) | **동일** |
 | 테이블별 답안(`answers`) | **없음** | **있음** — 퀴즈 마감(정답 공개) 뒤에만 채워짐 · 받는 중엔 빈 배열 |
 | `selftest` 액션 | 있음 (9항목, 데이터 무변경) | **있음 (10항목)** — '답안 공개 규칙' 항목 추가 |
-| 배포 확인 문자열 | `v11-qedit` | `v12` |
+| 배포 확인 문자열 | `v11-qedit` | `v13` |
+| 심사위원 점수·결과 공개·우승자 | 없음 | 있음 — `setJudgeScores`·`getJudge` (관리자 PIN) |
 
 > `stateVer` · 관리자 응답 `state` · `migrateLegacy` 는 **v8-fast 파일 전용**이며
-> 배포본(v12)에는 없습니다. 스크린 폴링은 5초 그대로입니다.
+> 배포본(v13)에는 없습니다. 스크린 폴링은 5초 그대로입니다.
 
 ## 검증
 
 ```
 node tools/apps-script-harness.js       # 42/42 (getState 1회당 시트 0 · 속성 0 · 득표수 숨김 · votedTables)
 node tools/test-apps-script-answers.js  # 30/30 (v12 답안: 마감 뒤에만 · ts 순 · 객관식 번호·주관식 글자)
+node tools/test-apps-script-judge.js      # 32/32 (v13 심사 점수·결과 공개·우승자)
+node tools/test-apps-script-noanswer-leak.js # 11/11 (받는 중 정답 answer·answerText 가 안 나감)
 node tools/test-v9-concurrency.js       # 14/14 (동시 쓰기 · 표 비밀번호 · 득표수 숨김)
 node tools/poll-quota-check.js          # 속성/캐시 읽기 한도 산출
 node tools/apps-script-runtime-quota.js --server-ms 65   # 서버 실행시간 기준 부하 (트리거 한도 아님)
