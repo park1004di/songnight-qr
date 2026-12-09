@@ -392,6 +392,12 @@ function seedDemo(b) {
 }
 
 /* ---------- 테이블 비밀번호 ---------- */
+/* 보강 1) 미등록 테이블에 '아무 4자리나' 통과시키지 않는다.
+   이전 코드는 시트 조회가 실패하면 어떤 4자리든 받아들이고 미러·시트에 등록했다.
+   → 그 순간 진짜 QR 스탠드의 비밀번호가 덮여써져 그 테이블이 투표하지 못하게 된다.
+   이제는 "시트에서 못 읽었으면" 실패(닫힘), "등록된 표가 아니면" 실패로 처리한다.
+   보강 2) 미러 쓰기(전체맵 저장)는 락 안에서 다시 읽고 합쳐 쓴다.
+   40대가 동시에 들어오면 읽고 쓰는 사이에 다른 팀의 항목이 사라질 수 있다. */
 function tableLogin(b) {
   ensureInit();
   const t = String(b.table).trim();
@@ -400,21 +406,23 @@ function tableLogin(b) {
   if (!m.pws) m.pws = {};
   if (m.pws[t] !== undefined) return { ok: m.pws[t] === pw };
   /* 미러에 없으면 시트에서 1회 확인 후 미러에 올린다 */
+  let readOk = false;
   try {
     const rows = sh('tablepw').getDataRange().getValues().slice(1);
+    readOk = true;
     rows.forEach(r => { const k = String(r[0]).trim(); if (k && m.pws[k] === undefined) m.pws[k] = String(r[1]).trim(); });
-  } catch (x) {}
+  } catch (x) { readOk = false; }
   if (m.pws[t] !== undefined) {
-    propSetJson('SN_MIRROR_PW', m);
+    withLock(() => {
+      const cur = mirrorPw();
+      if (!cur.pws) cur.pws = {};
+      if (cur.pws[t] === undefined) cur.pws[t] = m.pws[t];
+      propSetJson('SN_MIRROR_PW', cur);
+    });
     return { ok: m.pws[t] === pw };
   }
-  if (/^\d{4}$/.test(pw)) {
-    m.pws[t] = pw;
-    propSetJson('SN_MIRROR_PW', m);
-    try { sh('tablepw').appendRow([b.table, pw]); } catch (x) {}
-    return { ok: true, first: true };
-  }
-  return { ok: false, error: 'invalid' };
+  /* 등록된 표가 아니다. 아무 코드로나 통과시키지 않는다. */
+  return { ok: false, error: readOk ? 'invalid' : 'unavailable' };
 }
 function listTablePws(b) {
   ensureInit();
