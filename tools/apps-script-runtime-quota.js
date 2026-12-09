@@ -42,7 +42,18 @@ const INSTANCES = Number(arg('instances', 5));   // 동시에 뜨는 Apps Script
 const VIEW_TTL = Number(arg('view-ttl', 5));     // 백엔드 캐시 갱신 간격(초) — 속성 읽기 주기
 
 const sec = HOURS * 3600;
-const guestCalls = Math.floor(PHONES * sec / GUEST_S);
+/* 적응형 폴링(진행 중 빠르고 대기 중 느리게) 지원:
+   --active-hours 진행중 구간(시간) · --active-poll 진행중 폴링(초) · --idle-poll 대기 폴링(초) */
+const ACTIVE_H = Number(arg('active-hours', 0));
+const ACTIVE_POLL = Number(arg('active-poll', 10));
+const IDLE_POLL = Number(arg('idle-poll', 60));
+let guestCalls;
+if (ACTIVE_H > 0) {
+  const idleH = Math.max(0, HOURS - ACTIVE_H);
+  guestCalls = Math.floor(PHONES * (ACTIVE_H * 3600 / ACTIVE_POLL + idleH * 3600 / IDLE_POLL));
+} else {
+  guestCalls = Math.floor(PHONES * sec / GUEST_S);
+}
 const screenCalls = Math.floor(sec / SCREEN_S);
 const adminCalls = Math.floor(sec / ADMIN_S);
 const total = guestCalls + screenCalls + adminCalls;
@@ -64,7 +75,9 @@ console.log('==============================================================');
 console.log(` 계정 유형          : ${ACCOUNT === 'workspace' ? 'Google Workspace (하루 6시간)' : '개인 계정 (하루 90분)'}`);
 console.log(` 행사 길이          : ${HOURS}시간 (${fmt(sec)}초)`);
 console.log(` 참가 테이블(폰)   : ${PHONES}대`);
-console.log(` 폴링 간격          : 폰 ${GUEST_S}초 · 스크린 ${SCREEN_S}초 · 관리자 ${ADMIN_S}초`);
+console.log(ACTIVE_H > 0
+  ? ` 폴링 간격          : 폰 진행중 ${ACTIVE_POLL}초(총 ${ACTIVE_H}시간) · 대기 ${IDLE_POLL}초 · 스크린 ${SCREEN_S}초 · 관리자 ${ADMIN_S}초`
+  : ` 폴링 간격          : 폰 ${GUEST_S}초 · 스크린 ${SCREEN_S}초 · 관리자 ${ADMIN_S}초`);
 console.log(` 호출당 소요시간    : ${CALL_MS}ms (왕복, 네트워크 포함)`);
 console.log('--------------------------------------------------------------');
 console.log(` 총 호출 수        : ${fmt(total)} 회 (폰 ${fmt(guestCalls)} · 스크린 ${fmt(screenCalls)} · 관리자 ${fmt(adminCalls)})`);
