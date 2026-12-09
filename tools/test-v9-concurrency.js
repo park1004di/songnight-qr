@@ -156,10 +156,18 @@ ok('투표 모드 열림', open.ok === true, JSON.stringify(open));
 call('seedDemo', { pin: '1226' });
 call('setMode', { pin: '1226', mode: 'vote', open: 'true' });
 
+/* 표 비밀번호(서버 검증이 붙은 뒤 필수): 관리자 목록에서 미리 확보 */
+const pwMap = {};
+(function () {
+  const pl = call('listTablePws', { pin: '1226' });
+  (pl.pws || []).forEach(function (r) { pwMap[String(r[0])] = String(r[1]); });
+})();
+const pwOf = function (n) { return pwMap[String(n)] || ''; };
+
 /* ---------------- 1) 40표 동시 투표(병렬 wave) ---------------- */
 section('1) 40테이블 동시 투표 (wave 스냅샷 재현)');
 const votes = [];
-for (let n = 1; n <= 40; n++) votes.push({ action: 'vote', params: { table: String(n), team: n % 5 } });
+for (let n = 1; n <= 40; n++) votes.push({ action: 'vote', params: { table: String(n), team: n % 5, pw: pwOf(n) } });
 const vres = callWave(votes);
 const vok = vres.filter(r => r.ok === true).length;
 const st1 = call('getState', {});
@@ -171,7 +179,7 @@ ok('투표 수 40', Number(st1.voteCount) === 40, 'voteCount=' + st1.voteCount);
 /* ---------------- 2) 같은 테이블 40표 동시 중복 투표 ---------------- */
 section('2) 이미 투표한 40테이블이 다시 동시 투표');
 const dups = [];
-for (let n = 1; n <= 40; n++) dups.push({ action: 'vote', params: { table: String(n), team: 0 } });
+for (let n = 1; n <= 40; n++) dups.push({ action: 'vote', params: { table: String(n), team: 0, pw: pwOf(n) } });
 const dres = callWave(dups);
 const rejected = dres.filter(r => r.ok === false).length;
 const st2 = call('getState', {});
@@ -183,7 +191,7 @@ ok('집계 변하지 않음 (중복 유입 없음)', sum2 === 40, '합계 ' + su
 section('3) 40테이블 동시 정답 제출');
 call('askQuestion', { pin: '1226', qid: 'q1' });
 const ans = [];
-for (let n = 1; n <= 40; n++) ans.push({ action: 'quizAnswer', params: { table: String(n), qid: 'q1', answer: 3 } });
+for (let n = 1; n <= 40; n++) ans.push({ action: 'quizAnswer', params: { table: String(n), qid: 'q1', answer: 3, pw: pwOf(n) } });
 const ares = callWave(ans);
 const aok = ares.filter(r => r.ok === true).length;
 const st3 = call('getState', {});
@@ -195,7 +203,7 @@ section('4) 관리자 모드 전환 + 투표 동시 발생');
 call('seedDemo', { pin: '1226' });
 call('setMode', { pin: '1226', mode: 'vote', open: 'true' });
 const mixed = [{ action: 'setMode', params: { pin: '1226', mode: 'vote', open: 'false' } }];
-for (let n = 1; n <= 10; n++) mixed.push({ action: 'vote', params: { table: String(n), team: n % 5 } });
+for (let n = 1; n <= 10; n++) mixed.push({ action: 'vote', params: { table: String(n), team: n % 5, pw: pwOf(n) } });
 callWave(mixed);
 const st4 = call('getState', {});
 ok('마감/투표 동시 발생 후에도 상태가 유효', st4.ok === true && (st4.votes || []).length === 5, JSON.stringify(st4.votes));
