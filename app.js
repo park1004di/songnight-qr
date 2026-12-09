@@ -159,8 +159,24 @@ async function attendee(tableNo){
   tableGate(tableNo);
 }
 
-const GUEST_POLL_MS = 5000, GUEST_JITTER_MS = 1500;
-let guestTimer = null, guestView = '', guestBusy = false;
+/* 폴링 간격(할당량 대비) — Apps Script 총 실행시간 한도:
+   개인 계정 90분/일 · Google Workspace 6시간/일.
+   40대 폰이 5초마다 고르게 부르면 4시간 행사에서 22.8시간분 실행 → 1시간 만에 한도 소진.
+   그래서 "뭔가 진행 중인 동안만" 빠르게, 대기 중에는 느리게 부른다.
+     · 진행 중(투표/퀴즈 열린 상태) : 10초 — 폰이 늦어도 10초 안에 반영(체감 가능)
+     · 대기 중(마감/대기 화면)      : 60초 — 변화가 없으므로 느려도 무해
+   화면(스크린)·관리자는 2~3초 유지 — 그쪽은 사람이 결과를 바로 봐야 한다.
+   계산: node tools/apps-script-runtime-quota.js --call-ms 760 --account workspace */
+const GUEST_POLL_ACTIVE_MS = 10000;   // 투표/퀴즈 진행 중
+const GUEST_POLL_IDLE_MS = 60000;     // 대기·마감
+const GUEST_JITTER_MS = 3000;         // 40대가 동시에 부르지 않게 흔들기
+let guestTimer = null, guestView = '', guestBusy = false, guestLastMode = '';
+/* 진행 중이면 빠르게, 대기 중이면 느리게 폴링(할당량 대비) */
+function guestPollMs(){
+  const k = guestLastMode || '';
+  const active = (k === 'vote:open' || k === 'quiz:open');
+  return active ? GUEST_POLL_ACTIVE_MS : GUEST_POLL_IDLE_MS;
+}
 function startGuest(tableNo){
   guestShell(tableNo); guestView = '';
   const tick = async()=>{
@@ -169,7 +185,7 @@ function startGuest(tableNo){
     try{ await guestTick(tableNo); } finally { guestBusy = false; }
   };
   clearTimeout(guestTimer);
-  const loop = async()=>{ await tick(); guestTimer = setTimeout(loop, GUEST_POLL_MS + Math.random()*GUEST_JITTER_MS); };
+  const loop = async()=>{ await tick(); guestTimer = setTimeout(loop, guestPollMs() + Math.random()*GUEST_JITTER_MS); };
   // 첫 조회도 0~1초 흩어서 시작한다(행사장에서 40대가 동시에 QR을 열 때 대비)
   guestTimer = setTimeout(loop, Math.random()*1000);
 }
@@ -181,10 +197,11 @@ async function guestTick(tableNo){
     return;
   }
   const k = modeKey(st);
+  guestLastMode = k;
   const qid = st.question ? st.question.id : '';
   // 이 폰에 남은 "완료" 표시는 서버 기록과 맞을 때만 믿는다(행사 전 초기화 뒤 남은 표시 제거).
   // 방금 보낸 것(60초 이내)은 서버 반영 전이라도 완료로 본다.
-  const fresh = k2 => { const t = +(localStorage.getItem(k2+'_at')||0); return Date.now()-t < 60000; };
+  const fresh = k2 => { const t = +(localStorage.getItem(k2+'_at')||0); return Date.now()-t < Math.max(60000, guestPollMs()*3); };
   const vKey = DONE_KEY(tableNo,'vote'), qKey = DONE_KEY(tableNo,'q_'+qid);
   if(localStorage.getItem(vKey) && !(+st.voteCount>0) && !fresh(vKey)){ localStorage.removeItem(vKey); }
   if(qid && localStorage.getItem(qKey) && !(st.answerOrder||[]).map(Number).includes(+tableNo) && !fresh(qKey)){ localStorage.removeItem(qKey); }
