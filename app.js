@@ -111,7 +111,7 @@ function tablePw(t){ return localStorage.getItem(PW_KEY(t)) || sessionStorage.ge
 function guestShell(tableNo){
   card(`
     <h1 class="title">2026 송년의 밤</h1>
-    <p class="sub">2026년 미얀마 한인회 송년회 가왕전 · 퀴즈 참여</p>
+    <p class="sub">미얀마 한인회 송년회 가왕전 · 퀴즈 참여</p>
     <div class="tbl-badge">${tableNo}번 테이블</div>
     <div id="body" data-testid="guest-body">불러오는 중…</div>
     <p class="note">한 테이블당 한 번만 참여할 수 있습니다</p>
@@ -120,7 +120,7 @@ function guestShell(tableNo){
 function tableGate(tableNo, msg){
   card(`
     <h1 class="title">2026 송년의 밤</h1>
-    <p class="sub">2026년 미얀마 한인회 송년회 가왕전 · 퀴즈 참여</p>
+    <p class="sub">미얀마 한인회 송년회 가왕전 · 퀴즈 참여</p>
     <div class="tbl-badge">${tableNo}번 테이블</div>
     <p class="lead">테이블 비밀번호 4자리를 입력해 주세요<br><span class="hint">(테이블 QR 스탠드 옆에 적혀 있습니다)</span></p>
     <input class="pin" id="tpw" maxlength="4" inputmode="numeric" autocomplete="off" placeholder="****" data-testid="table-pw">
@@ -813,8 +813,10 @@ function screenUpdate(kind, st){
   if(stage){
     const i = teams.findIndex(t=>st.highlightTeam && t.name===st.highlightTeam);
     stage.hidden = i<0;
+    const inner = stage.closest('.s-inner'); if(inner) inner.classList.toggle('staged', i>=0);   // 지금 무대가 뜨면 목록을 촘촘하게
     if(i>=0){ document.getElementById('sStageName').textContent = `${i+1}. ${teams[i].name}`; document.getElementById('sStageSong').textContent = teams[i].song || ''; }
   }
+  document.querySelectorAll('.s-li').forEach((row,i)=>row.classList.toggle('hl', !!st.highlightTeam && teams[i] && teams[i].name===st.highlightTeam));
   if(kind==='vote' || kind==='result'){
     const max = Math.max(1, ...votes);
     const sub = document.getElementById('sSub');
@@ -822,7 +824,8 @@ function screenUpdate(kind, st){
     if(kind==='vote') sub.textContent = st.mode==='vote' && !st.closed ? `테이블 폰에서 투표해 주세요!  (투표 완료 ${nDone} / ${TABLE_COUNT} 테이블)` : '투표 마감 — 집계 중';
     else sub.textContent = `총 ${votes.reduce((a,b)=>a+b,0)}표`;
     const rows = [...document.querySelectorAll('.s-team')];
-    rows.forEach((row,i)=>{
+    rows.forEach(row=>{
+      const i = +row.dataset.i;   // 결과 화면은 줄 순서가 바뀌므로 화면 위치가 아니라 팀 번호로 찾는다
       if(kind==='result'){
         row.querySelector('.vt').textContent = votes[i] ?? 0;
         row.querySelector('.bar i').style.width = Math.round(100*(votes[i]||0)/max) + '%';
@@ -856,7 +859,7 @@ function screenUpdate(kind, st){
   }
 }
 function screen(kind){
-  const valid = ['auto','vote','quiz','result','transit','songmain','quizmain'];
+  const valid = ['auto','idle','vote','quiz','result','transit','songmain','quizmain'];
   const fixed = valid.includes(kind) ? kind : 'auto';
   // 대기 이미지 주소를 먼저 확인한 뒤 화면을 그린다(1.5초 안에 답이 없으면 그냥 시작)
   Promise.race([waitRefresh(), new Promise(r=>setTimeout(r,1500))]).finally(()=>{
