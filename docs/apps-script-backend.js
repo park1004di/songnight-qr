@@ -1,5 +1,11 @@
 // ============================================================
-// 2026 송년회 QR 시스템 백엔드 — 최종안 v9 (캐시 1개 + 속성 1회 일괄 읽기)
+// 2026 송년회 QR 시스템 백엔드 — 표기 v11-qedit
+//   v11-qedit: 관리자 화면에서 퀴즈 문제 추가·수정·삭제·순서 변경
+//     saveQuestion / deleteQuestion / moveQuestion (관리자 PIN, 락 안에서 questions 시트 다시 쓰기)
+//     GET 주소 길이 한계(실측 약 12KB) 때문에 전체 목록이 아니라 문제 1개씩 보낸다.
+//     최대 50문제, 지금 출제 중인 문제를 지우거나 고쳐도 진행 중인 상태(question)는 그대로 둔다.
+// ------------------------------------------------------------
+// 이전 설명: — 최종안 v9 (캐시 1개 + 속성 1회 일괄 읽기)
 // ★ 배포: Apps Script 전체 교체 → 저장 → 배포관리 → 연필 → 새 버전 → 배포
 //
 // v9 (v8 대비)
@@ -42,7 +48,9 @@ function doGet(e) {
   const p = (e && e.parameter) || {};
   const action = p.action || '';
   let body = {};
-  if (p.d) { try { body = JSON.parse(decodeURIComponent(p.d)); } catch (x) {} }
+  /* e.parameter 는 이미 한 번 풀린 값이다. 그대로 먼저 읽고, 안 되면(이중 인코딩) 한 번 더 푼다.
+     — 문제 글에 "50%" 같은 % 가 있으면 decodeURIComponent 가 오류를 내기 때문 */
+  if (p.d) { try { body = JSON.parse(p.d); } catch (x) { try { body = JSON.parse(decodeURIComponent(p.d)); } catch (y) {} } }
   /* 값이 있는 쿼리 파라미터는 전부 받는다.
      - pw·teams·songs 처럼 d= 에만 들어가는 값이 있어도 그대로 전달되게 한다.
      - 값이 없는(undefined) 파라미터로 본문 값을 지우지 않는다. */
@@ -65,6 +73,9 @@ function doGet(e) {
       case 'listQuestions': return json(listQuestions(body));
       case 'askQuestion': return json(withLock(() => askQuestion(body)));
       case 'highlight': return json(withLock(() => highlightTeam(body)));
+      case 'saveQuestion': return json(withLock(() => saveQuestion(body)));     // 문제 1개 추가·수정
+      case 'deleteQuestion': return json(withLock(() => deleteQuestion(body))); // 문제 1개 삭제
+      case 'moveQuestion': return json(withLock(() => moveQuestion(body)));     // 문제 순서 한 칸 이동
       case 'version': return json(versionInfo());   // 배포 확인용 표기
       case 'selftest': return json(selftest(body)); // 배포 직후 1회 점검(데이터 무변경)
       default: return json({ ok: true, mode: 'ready' });
@@ -85,7 +96,7 @@ function versionInfo() {
     deployedAt = props().getProperty('SN_DEPLOYED_AT');
     if (!deployedAt) { deployedAt = String(Date.now()); props().setProperty('SN_DEPLOYED_AT', deployedAt); }
   } catch (x) { }
-  return { ok: true, version: 'v10-final', deployedAt: deployedAt };
+  return { ok: true, version: 'v11-qedit', deployedAt: deployedAt };
 }
 function selftest(b) {
   const checks = [];
@@ -157,7 +168,7 @@ function selftest(b) {
   const avg = Math.round(samples.reduce(function (x, y) { return x + y; }, 0) / samples.length);
   const bad = checks.filter(function (c) { return !c.ok; });
   return {
-    ok: bad.length === 0, version: 'v10-final', ts: Date.now(),
+    ok: bad.length === 0, version: 'v11-qedit', ts: Date.now(),
     passed: checks.length - bad.length, total: checks.length,
     readMsAvg: avg, totalMs: Date.now() - t0,
     mode: String(stateMap().mode || 'idle_closed'),
@@ -469,6 +480,114 @@ function listQuestions(b) {
       options: String(r[4]).split('|'), answer: r[5], answerText: String(r[6] || r[5])
     }))
   };
+}
+/* ---------- 문제 편집 (v11-qedit) ----------
+   GET 한 번에 실을 수 있는 주소 길이가 약 12KB(실측: 12,000자 통과·13,000자 400 오류)라
+   50문제 전체를 한 번에 보내면 넘친다 → 문제 1개씩 저장·삭제·이동한다.
+   각 응답은 바뀐 전체 목록(questions)을 함께 돌려줘 화면이 따로 다시 읽지 않아도 된다.
+   지금 출제 중인 문제를 고치거나 지워도 상태(SN_STATE.question)는 그대로 둔다 —
+   이미 폰·스크린에 나간 문제와 정답 판정이 바뀌지 않게 하기 위함. */
+const Q_MAX = 50, Q_TEXT_MAX = 200, Q_OPT_MAX = 50, Q_ANS_MAX = 50, Q_NOTE_MAX = 200;
+const Q_HEAD = ['id', 'idx', 'type', 'text', 'options', 'answer', 'answerText'];
+function qRows() {
+  const qs = sh('questions');
+  if (qs.getLastRow() <= 1) return [];
+  return qs.getDataRange().getValues().slice(1).filter(r => r[0] !== '' && r[0] !== null && String(r[0]) !== 'id');
+}
+function qRowToObj(r) {
+  return { id: String(r[0]), idx: Number(r[1]), type: String(r[2]), text: String(r[3]),
+    options: String(r[4]).split('|'), answer: r[5], answerText: String(r[6] === '' || r[6] === null || r[6] === undefined ? r[5] : r[6]) };
+}
+/* 시트를 통째로 다시 쓴다(idx 는 배열 순서대로 1부터). 글자 서식으로 넣어 "007"·"2/3" 같은 답이 숫자·날짜로 바뀌지 않게 한다. */
+function qWrite(rows) {
+  const qs = sh('questions');
+  const all = [Q_HEAD].concat(rows.map((r, i) => [String(r[0]), i + 1, r[2], r[3], r[4], r[5], r[6]]));
+  if (typeof qs.getRange === 'function' && typeof qs.clearContents === 'function') {
+    qs.clearContents();
+    const rg = qs.getRange(1, 1, all.length, Q_HEAD.length);
+    try { qs.getRange(1, 3, all.length, 5).setNumberFormat('@'); } catch (x) { }
+    rg.setValues(all.map(r => r.map((v, j) => (j === 1 ? v : String(v === null || v === undefined ? '' : v)))));
+  } else {
+    qs.clear(); all.forEach(r => qs.appendRow(r));
+  }
+  return rows.map((r, i) => qRowToObj([r[0], i + 1, r[2], r[3], r[4], r[5], r[6]]));
+}
+function qClean(s) { return String(s === null || s === undefined ? '' : s).replace(/[\r\n\t]+/g, ' ').trim(); }
+/* 입력 검증 → [row] 또는 {error} */
+function qValidate(it) {
+  if (!it || typeof it !== 'object') return { error: 'bad item' };
+  const type = String(it.type) === 'dt' ? 'dt' : (String(it.type) === 'mc' ? 'mc' : '');
+  if (!type) return { error: '문제 종류(객관식/주관식)를 골라 주세요' };
+  const text = qClean(it.text);
+  if (!text) return { error: '문제 내용을 입력해 주세요' };
+  if (text.length > Q_TEXT_MAX) return { error: '문제는 ' + Q_TEXT_MAX + '자까지 쓸 수 있습니다' };
+  const note = qClean(it.answerText);
+  if (note.length > Q_NOTE_MAX) return { error: '정답 설명은 ' + Q_NOTE_MAX + '자까지 쓸 수 있습니다' };
+  if (type === 'mc') {
+    const opts = (Array.isArray(it.options) ? it.options : []).map(o => qClean(o).replace(/\|/g, '/'));
+    if (opts.length < 2 || opts.length > 6) return { error: '객관식 보기는 2~6개여야 합니다' };
+    if (opts.some(o => !o)) return { error: '빈 보기가 있습니다' };
+    if (opts.some(o => o.length > Q_OPT_MAX)) return { error: '보기는 ' + Q_OPT_MAX + '자까지 쓸 수 있습니다' };
+    const a = Number(it.answer);
+    if (String(it.answer) === '' || !Number.isInteger(a) || a < 0 || a >= opts.length) return { error: '정답 보기를 골라 주세요' };
+    return { row: [String(it.id || ''), 0, 'mc', text, opts.join('|'), a, note] };
+  }
+  const ans = qClean(it.answer);
+  if (!ans) return { error: '정답을 입력해 주세요' };
+  if (ans.length > Q_ANS_MAX) return { error: '정답은 ' + Q_ANS_MAX + '자까지 쓸 수 있습니다' };
+  return { row: [String(it.id || ''), 0, 'dt', text, '', ans, note || ans] };
+}
+function qItemFrom(b) {
+  let it = b.item;
+  if (typeof it === 'string') { try { it = JSON.parse(it); } catch (x) { it = null; } }
+  return it;
+}
+function saveQuestion(b) {
+  ensureInit();
+  if (String(b.pin) !== String(getPinValue())) return { ok: false, error: 'auth' };
+  const v = qValidate(qItemFrom(b));
+  if (v.error) return { ok: false, error: v.error };
+  const rows = qRows();
+  const row = v.row;
+  const at = row[0] ? rows.findIndex(r => String(r[0]) === row[0]) : -1;
+  if (at >= 0) rows[at] = row;
+  else {
+    if (row[0]) return { ok: false, error: '그 문제를 찾지 못했습니다(다른 기기에서 지웠을 수 있음)' };
+    if (rows.length >= Q_MAX) return { ok: false, error: '문제는 최대 ' + Q_MAX + '개까지입니다' };
+    let id; do { id = 'q' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36); } while (rows.some(r => String(r[0]) === id));
+    row[0] = id; rows.push(row);
+  }
+  const list = qWrite(rows);
+  refreshView();
+  return { ok: true, id: row[0], questions: list };
+}
+function deleteQuestion(b) {
+  ensureInit();
+  if (String(b.pin) !== String(getPinValue())) return { ok: false, error: 'auth' };
+  const rows = qRows();
+  const at = rows.findIndex(r => String(r[0]) === String(b.qid));
+  if (at < 0) return { ok: true, questions: rows.map(qRowToObj) };   /* 이미 지워짐 — 다시 보내도 안전 */
+  rows.splice(at, 1);
+  const list = qWrite(rows);
+  refreshView();
+  return { ok: true, questions: list };
+}
+function moveQuestion(b) {
+  ensureInit();
+  if (String(b.pin) !== String(getPinValue())) return { ok: false, error: 'auth' };
+  const rows = qRows();
+  const at = rows.findIndex(r => String(r[0]) === String(b.qid));
+  if (at < 0) return { ok: false, error: 'no question' };
+  /* to(목표 위치, 1부터)가 있으면 그 자리로, 없으면 dir(-1 위 / +1 아래)로 한 칸 — 다시 보내도 결과가 같도록 to 를 권장 */
+  let to = b.to !== undefined && b.to !== '' ? Number(b.to) - 1 : at + (Number(b.dir) < 0 ? -1 : 1);
+  if (!Number.isInteger(to)) return { ok: false, error: 'bad position' };
+  to = Math.max(0, Math.min(rows.length - 1, to));
+  if (to === at) return { ok: true, questions: rows.map(qRowToObj) };
+  const r = rows.splice(at, 1)[0];
+  rows.splice(to, 0, r);
+  const list = qWrite(rows);
+  refreshView();
+  return { ok: true, questions: list };
 }
 function setTeams(b) {
   ensureInit();

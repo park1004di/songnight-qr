@@ -301,3 +301,40 @@ body.screen::before{content:"";position:fixed;inset:0;pointer-events:none;
 .order .ao-row b{flex:1;color:#fff;word-break:break-all}
 .order .ao-row.ok{background:rgba(212,175,94,.22)}.order .ao-row.ok b{color:var(--gold2)}
 .order .ao-row em{font-style:normal;color:var(--gold2);font-weight:900}
+
+/* ---------- 퀴즈 문제 편집 ---------- */
+.q-head{display:flex;align-items:center;gap:10px;justify-content:space-between;margin:2px 0 10px}
+.q-head .pane-help{margin:0;flex:1}
+body.admin .btn.qe-open{width:auto;max-width:none;margin:0;padding:10px 14px;font-size:15px;white-space:nowrap}
+.qe-list{display:flex;flex-direction:column;gap:8px}
+.qe-list.busy{opacity:.6}
+.qe-row{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:10px;border:1.5px solid rgba(212,175,94,.45);background:rgba(255,255,255,.05)}
+.qe-row.live{border-color:var(--gold2);background:rgba(212,175,94,.16)}
+.qe-row .no{font-size:20px;font-weight:900;color:var(--gold2);min-width:26px;text-align:center}
+.qe-row .tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.qe-row .tx b{font-size:15px;line-height:1.35;word-break:break-all}
+.qe-row .tx small{font-size:12px;color:var(--cream);word-break:break-all}
+.qe-acts{display:grid;grid-template-columns:repeat(2,auto);gap:5px}
+.qe-acts button,.qe-x{font:inherit;font-size:14px;font-weight:800;min-width:44px;min-height:38px;padding:4px 8px;border-radius:8px;border:1.5px solid var(--gold);background:transparent;color:var(--gold2);cursor:pointer}
+.qe-acts button.del{border-color:#ff9a9a;color:#ffb3b3}
+.qe-acts button:disabled,.qe-x:disabled{opacity:.3;cursor:default}
+.qe-add{display:flex;gap:8px;margin-top:12px}
+body.admin .qe-add .btn{margin:0;flex:1;font-size:16px;padding:14px 8px}
+.qe-count{text-align:right;margin-top:8px}
+.qe-form{margin-top:10px;padding:14px;border-radius:12px;border:2px solid var(--gold2);background:rgba(10,18,48,.85);display:flex;flex-direction:column;gap:8px;text-align:left}
+.qe-ttl{color:var(--gold2);font-size:17px}
+.qe-type{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.qe-type button{font:inherit;font-size:16px;font-weight:800;padding:11px;border-radius:9px;border:1.5px solid var(--gold);background:transparent;color:var(--gold2);cursor:pointer}
+.qe-type button.on{background:var(--gold);color:var(--navy)}
+.qe-in{font:inherit;font-size:16px;width:100%;box-sizing:border-box;padding:11px 12px;border-radius:9px;border:1.5px solid rgba(212,175,94,.6);background:rgba(255,255,255,.95);color:#111}
+textarea.qe-in{resize:vertical;min-height:58px}
+.qe-h{margin:6px 0 0;font-size:13px;color:var(--cream)}
+.qe-opt{display:flex;align-items:center;gap:6px}
+.qe-right{display:flex;align-items:center;gap:3px;cursor:pointer;color:var(--gold2);font-weight:900;min-width:48px}
+.qe-right input{width:24px;height:24px;accent-color:var(--gold);margin:0}
+.qe-opt .qe-in{flex:1;min-width:0}
+body.admin .btn.qe-small{margin:2px 0 0;padding:10px;font-size:15px;max-width:none}
+.qe-btns{display:grid;grid-template-columns:2fr 1fr;gap:8px;margin-top:4px}
+body.admin .qe-btns .btn{margin:0;max-width:none}
+.qe-form .err{margin-top:0}
+@media (max-width:480px){ .q-head{flex-direction:column;align-items:stretch} body.admin .btn.qe-open{width:100%} .qe-row{flex-wrap:wrap} .qe-acts{grid-template-columns:repeat(4,1fr);width:100%} }

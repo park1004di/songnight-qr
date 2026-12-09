@@ -26,7 +26,8 @@ async function callOnce(action, params){
   const u = new URL(API_URL);
   u.searchParams.set('action', action);
   for(const [k,v] of Object.entries(params)){
-    if(v!==undefined && v!==null) u.searchParams.set(k, String(v));
+    // 객체 값(문제 편집의 item 등)은 d 에만 싣는다 — 두 번 실으면 GET 주소 한계(약 12KB)를 넘을 수 있다
+    if(v!==undefined && v!==null && typeof v!=='object') u.searchParams.set(k, String(v));
   }
   if(Object.keys(params).length) u.searchParams.set('d', JSON.stringify(params));
   const ctrl = new AbortController();
@@ -55,7 +56,9 @@ async function call(action, data, opts){
   if (FB_API) return FB_API.call(action, data||{});
   const params = Object.assign({}, data||{});
   // nextQuestion 은 다시 보내면 문제를 하나 건너뛸 수 있고, seedDemo 는 초기화라 한 번만 보낸다.
-  const tries = (action==='getState' || action==='nextQuestion' || action==='seedDemo') ? 1 : 3;
+  // 새 문제 추가(saveQuestion, id 없음)도 다시 보내면 같은 문제가 두 번 생길 수 있어 한 번만 보낸다.
+  const addQ = action==='saveQuestion' && !(params.item && params.item.id);
+  const tries = (action==='getState' || action==='nextQuestion' || action==='seedDemo' || addQ) ? 1 : 3;
   let r;
   for(let i=1; i<=tries; i++){
     if(i>1){
@@ -369,8 +372,12 @@ function adminMain(pin){
 
       <section class="pane" id="pane-quiz" data-pane="quiz" hidden>
         <button class="btn ghost main-btn" data-act="quizMain" data-testid="act-quiz-main">📺 퀴즈 메인화면 스크린에 띄우기</button>
-        <p class="pane-help">문제를 누르면 바로 출제됩니다. 순서는 자유입니다.</p>
+        <div class="q-head" id="qHead">
+          <p class="pane-help">문제를 누르면 바로 출제됩니다. 순서는 자유입니다.</p>
+          <button type="button" class="btn ghost qe-open" data-qe="open" data-testid="qe-open">✏️ 문제 편집</button>
+        </div>
         <div class="q-list" id="qList" data-testid="quiz-list"><p class="muted">문제 목록을 불러오는 중…</p></div>
+        <div class="qe" id="qEdit" data-testid="qe-root" hidden></div>
         <div class="a-sub" id="qLive" data-testid="quiz-live" hidden>
           <b>제출한 테이블 (먼저 낸 순서 · 마감 뒤엔 각 답)</b>
           <div id="qOrder" class="order" data-testid="quiz-order">아직 없음</div>
@@ -487,6 +494,8 @@ async function adminDo(btn, action, params, expect, okMsg, clearHl){
 }
 
 async function adminClick(e){
+  const qe = e.target.closest('[data-qe]');
+  if(qe){ if(!qe.disabled) qeClick(qe); return; }
   const t = e.target.closest('[data-tab],[data-act],[data-team],[data-qid],[data-goto]');
   if(!t || t.disabled) return;
   if(t.dataset.tab) return adminTab(t.dataset.tab);
@@ -518,7 +527,7 @@ async function adminClick(e){
     return r;
   }
   if(act==='reveal'){
-    if(st.mode!=='quiz'){ toast('지금은 출제된 퀴즈가 없습니다', true); return; }
+    if(st.mode!=='quiz' && adminView().mode!=='quiz'){ toast('지금은 출제된 퀴즈가 없습니다', true); return; }   // 출제 직후(반영 중)에도 누를 수 있게
     return adminDo(t, 'setMode', {mode:'quiz', open:false}, {mode:'quiz', closed:true}, '✅ 정답을 공개하고 답 입력을 마감했습니다');
   }
   if(act==='transit') return adminDo(t, 'setMode', {mode:'transit', open:true}, {mode:'transit', closed:false}, '✅ 스크린에 준비영상을 띄웠습니다');
@@ -566,14 +575,19 @@ async function adminLoadQuestions(){
     box.querySelector('[data-act=reloadQ]').addEventListener('click', ev=>{ ev.stopPropagation(); box.innerHTML='<p class="muted">다시 불러오는 중…</p>'; adminLoadQuestions(); });
     return;
   }
-  A.questions = r.questions.slice().sort((a,b)=>(+a.idx)-(+b.idx));
+  adminSetQuestions(r.questions);
+}
+function adminSetQuestions(list){
+  const box = document.getElementById('qList'); if(!box) return;
+  A.questions = (list||[]).slice().sort((a,b)=>(+a.idx)-(+b.idx));
   box.innerHTML = A.questions.map(q=>`
     <button type="button" class="q-item" data-qid="${esc(q.id)}" data-testid="quiz-item-${esc(q.idx)}">
       <span class="no">${esc(q.idx)}</span>
       <span class="tx"><b>${esc(q.text)}</b><small>${q.type==='mc'?'객관식':'단답형'} · 정답: ${esc(q.type==='mc' ? ((q.options||[])[+q.answer]??q.answer) : (q.answer||q.answerText||''))}</small></span>
       <span class="tag" data-role="tag"></span>
-    </button>`).join('') || '<p class="muted">등록된 문제가 없습니다</p>';
+    </button>`).join('') || '<p class="muted">등록된 문제가 없습니다 — "✏️ 문제 편집"에서 추가하세요</p>';
   adminRender();
+  if(QE.on) qeRender();
 }
 
 async function adminPoll(){
@@ -680,6 +694,169 @@ function adminTeamEditor(teams){
   box.innerHTML = teams.map((t,i)=>`<div class="te-row"><span>${i+1}</span>
     <input name="n" value="${esc(t.name)}" placeholder="팀 이름" data-testid="team-edit-name-${i+1}">
     <input name="s" value="${esc(t.song||'')}" placeholder="노래" data-testid="team-edit-song-${i+1}"></div>`).join('');
+}
+
+/* ---------- 퀴즈 문제 편집 (관리자 퀴즈 탭) ----------
+   서버에는 문제 1개씩 저장·삭제·이동한다(GET 주소 길이 한계 때문). 응답에 바뀐 전체 목록이 오므로
+   출제 목록도 그 자리에서 다시 그린다. 저장에 실패하면 입력한 내용은 그대로 두고 오류만 보인다. */
+const QE = { on:false, form:null, busy:false, err:'' };
+const QE_MAX = 50;
+function qeAnsLabel(q){ return q.type==='mc' ? `${(+q.answer)+1}번 ${(q.options||[])[+q.answer]??''}` : String(q.answer??''); }
+function qeOpen(on){
+  QE.on = on; QE.form = null; QE.err = '';
+  document.getElementById('qList').hidden = on;
+  document.getElementById('qEdit').hidden = !on;
+  const hd = document.getElementById('qHead');
+  hd.querySelector('.pane-help').textContent = on ? '문제를 추가·수정·삭제하고 순서를 바꿀 수 있습니다. 바꾼 내용은 바로 저장됩니다.' : '문제를 누르면 바로 출제됩니다. 순서는 자유입니다.';
+  const b = hd.querySelector('[data-qe]');
+  b.dataset.qe = on ? 'close' : 'open'; b.textContent = on ? '✔ 편집 마치기' : '✏️ 문제 편집';
+  b.dataset.testid = on ? 'qe-close' : 'qe-open'; b.setAttribute('data-testid', b.dataset.testid);
+  if(on) qeRender();
+}
+function qeBlank(type){ return {id:'', type:type||'mc', text:'', options:['','','',''], answer:'', answerText:''}; }
+function qeFormHtml(f){
+  const isMc = f.type==='mc';
+  const opts = f.options.map((o,i)=>`
+    <div class="qe-opt">
+      <label class="qe-right" title="정답으로 고르기"><input type="radio" name="qeAns" value="${i}" ${String(f.answer)===String(i)?'checked':''} data-testid="qe-ans-${i+1}"><span>${i+1}</span></label>
+      <input type="text" class="qe-in" data-opt="${i}" value="${esc(o)}" maxlength="50" placeholder="보기 ${i+1}" data-testid="qe-opt-${i+1}">
+      <button type="button" class="qe-x" data-qe="optDel" data-i="${i}" ${f.options.length<=2?'disabled':''} aria-label="보기 ${i+1} 지우기" data-testid="qe-opt-del-${i+1}">✕</button>
+    </div>`).join('');
+  return `<div class="qe-form" data-testid="qe-form">
+    <b class="qe-ttl">${f.id ? '문제 수정' : '새 문제'}</b>
+    <div class="qe-type">
+      <button type="button" class="${isMc?'on':''}" data-qe="type" data-type="mc" data-testid="qe-type-mc">객관식</button>
+      <button type="button" class="${!isMc?'on':''}" data-qe="type" data-type="dt" data-testid="qe-type-dt">주관식</button>
+    </div>
+    <textarea class="qe-in" id="qeText" rows="2" maxlength="200" placeholder="문제를 입력하세요" data-testid="qe-text">${esc(f.text)}</textarea>
+    ${isMc ? `<p class="qe-h">보기 (정답인 보기의 동그라미를 누르세요)</p>${opts}
+      <button type="button" class="btn ghost qe-small" data-qe="optAdd" ${f.options.length>=6?'disabled':''} data-testid="qe-opt-add">＋ 보기 추가 (최대 6개)</button>`
+      : `<p class="qe-h">정답</p><input type="text" class="qe-in" id="qeAnswer" maxlength="50" value="${esc(f.answer)}" placeholder="정답 (띄어쓰기 무시하고 비교)" data-testid="qe-answer">`}
+    <p class="qe-h">정답 공개 때 덧붙일 설명 (선택)</p>
+    <input type="text" class="qe-in" id="qeNote" maxlength="200" value="${esc(f.answerText)}" placeholder="예: 떡국 — 한 그릇 먹으면 한 살!" data-testid="qe-note">
+    <div class="err" data-testid="qe-err">${esc(QE.err)}</div>
+    <div class="qe-btns">
+      <button type="button" class="btn" data-qe="save" data-testid="qe-save">💾 저장</button>
+      <button type="button" class="btn ghost" data-qe="cancel" data-testid="qe-cancel">취소</button>
+    </div>
+  </div>`;
+}
+/* 화면 입력값을 QE.form 으로 거둬들인다(다시 그리기 전에 꼭 호출) */
+function qeCollect(){
+  const f = QE.form; if(!f) return;
+  const box = document.getElementById('qEdit');
+  const t = box.querySelector('#qeText'); if(t) f.text = t.value;
+  const n = box.querySelector('#qeNote'); if(n) f.answerText = n.value;
+  if(f.type==='mc'){
+    box.querySelectorAll('[data-opt]').forEach(el=>{ f.options[+el.dataset.opt] = el.value; });
+    const c = box.querySelector('input[name=qeAns]:checked'); f.answer = c ? c.value : '';
+  } else {
+    const a = box.querySelector('#qeAnswer'); if(a) f.answer = a.value;
+  }
+}
+function qeRender(){
+  const box = document.getElementById('qEdit'); if(!box) return;
+  const qs = A.questions || [];
+  if(QE.form && QE.form.id && !qs.some(q=>String(q.id)===String(QE.form.id))){ QE.form = null; toast('⚠️ 고치던 문제가 목록에서 사라졌습니다', true); }
+  const f = QE.form;
+  const live = A.st && A.st.mode==='quiz' && A.st.question ? String(A.st.question.id) : '';
+  const rows = qs.map((q,i)=>{
+    if(f && f.id && String(f.id)===String(q.id)) return qeFormHtml(f);
+    return `<div class="qe-row${String(q.id)===live?' live':''}" data-testid="qe-row-${i+1}" data-eid="${esc(q.id)}">
+      <span class="no">${i+1}</span>
+      <span class="tx"><b>${esc(q.text)}</b><small>${q.type==='mc'?'객관식 '+(q.options||[]).length+'지':'주관식'} · 정답: ${esc(qeAnsLabel(q))}${String(q.id)===live?' · 지금 출제 중':''}</small></span>
+      <span class="qe-acts">
+        <button type="button" data-qe="up" data-id="${esc(q.id)}" ${i===0?'disabled':''} aria-label="위로" data-testid="qe-up-${i+1}">▲</button>
+        <button type="button" data-qe="down" data-id="${esc(q.id)}" ${i===qs.length-1?'disabled':''} aria-label="아래로" data-testid="qe-down-${i+1}">▼</button>
+        <button type="button" data-qe="edit" data-id="${esc(q.id)}" data-testid="qe-edit-${i+1}">수정</button>
+        <button type="button" class="del" data-qe="del" data-id="${esc(q.id)}" data-testid="qe-del-${i+1}">삭제</button>
+      </span>
+    </div>`;
+  }).join('');
+  const adding = f && !f.id;
+  box.innerHTML = `<div class="qe-list${QE.busy?' busy':''}">${rows || '<p class="muted">등록된 문제가 없습니다</p>'}</div>
+    ${adding ? qeFormHtml(f) : `<div class="qe-add">
+      <button type="button" class="btn" data-qe="add" data-type="mc" ${qs.length>=QE_MAX?'disabled':''} data-testid="qe-add-mc">＋ 객관식 문제 추가</button>
+      <button type="button" class="btn ghost" data-qe="add" data-type="dt" ${qs.length>=QE_MAX?'disabled':''} data-testid="qe-add-dt">＋ 주관식 문제 추가</button>
+    </div>`}
+    <p class="muted qe-count" data-testid="qe-count">${qs.length} / ${QE_MAX}문제</p>`;
+  if(QE.busy) box.querySelectorAll('[data-qe]').forEach(b=>{ if(b.dataset.qe!=='cancel') b.disabled = true; });
+  const ff = box.querySelector('.qe-form'); if(ff && QE.scroll){ QE.scroll = false; ff.scrollIntoView({block:'center'}); const t = ff.querySelector('#qeText'); if(t && !t.value) t.focus(); }
+}
+async function qeSend(action, params, okMsg){
+  QE.busy = true; qeRender();
+  const r = await call(action, Object.assign({pin:A.pin}, params));
+  QE.busy = false;
+  if(r.ok){
+    if(Array.isArray(r.questions)) adminSetQuestions(r.questions); else await adminLoadQuestions();
+    if(okMsg) toast(okMsg);
+  } else {
+    if(r.error==='auth') sessionStorage.removeItem(ADMIN_KEY);
+    toast('⚠️ 저장하지 못했습니다: ' + errText(r), true);
+  }
+  qeRender();
+  return r;
+}
+async function qeClick(b){
+  const a = b.dataset.qe;
+  if(a==='open') return qeOpen(true);
+  if(a==='close'){
+    if(QE.form){ qeCollect(); if(!confirm('저장하지 않은 문제가 있습니다. 편집을 마칠까요?')) return; }
+    return qeOpen(false);
+  }
+  if(QE.busy) return;
+  const qs = A.questions || [];
+  const q = b.dataset.id ? qs.find(x=>String(x.id)===b.dataset.id) : null;
+  if(a==='add'){ if(QE.form){ qeCollect(); } QE.form = qeBlank(b.dataset.type); QE.err=''; QE.scroll = true; return qeRender(); }
+  if(a==='edit' && q){
+    QE.form = {id:String(q.id), type:q.type==='dt'?'dt':'mc', text:String(q.text||''),
+      options: q.type==='mc' ? (q.options||[]).map(String) : ['','','',''],
+      answer: q.type==='mc' ? String(q.answer) : String(q.answer??''),
+      answerText: (q.answerText && q.answerText!==String(q.answer)) ? String(q.answerText) : ''};
+    if(q.type==='mc' && QE.form.options.length<2) QE.form.options = ['',''];
+    QE.err=''; QE.scroll = true; return qeRender();
+  }
+  if(a==='cancel'){ QE.form = null; QE.err=''; return qeRender(); }
+  if(a==='type'){ qeCollect(); const f = QE.form; if(f.type!==b.dataset.type){ f.type = b.dataset.type; f.answer = ''; if(f.options.length<2) f.options=['','','','']; } return qeRender(); }
+  if(a==='optAdd'){ qeCollect(); if(QE.form.options.length<6) QE.form.options.push(''); qeRender();
+    const ins = document.querySelectorAll('#qEdit [data-opt]'); if(ins.length) ins[ins.length-1].focus(); return; }
+  if(a==='optDel'){ qeCollect(); const f = QE.form, i = +b.dataset.i; if(f.options.length<=2) return;
+    f.options.splice(i,1);
+    if(f.answer!==''){ const an = +f.answer; f.answer = an===i ? '' : String(an>i ? an-1 : an); }
+    return qeRender(); }
+  if(a==='save'){
+    qeCollect(); const f = QE.form;
+    const text = f.text.trim();
+    let err = '';
+    if(!text) err = '문제를 입력해 주세요';
+    else if(f.type==='mc'){
+      const opts = f.options.map(o=>o.trim());
+      if(opts.some(o=>!o)) err = '빈 보기를 채우거나 ✕로 지워 주세요';
+      else if(f.answer==='') err = '정답 보기의 동그라미를 눌러 주세요';
+    } else if(!String(f.answer).trim()) err = '정답을 입력해 주세요';
+    if(err){ QE.err = err; return qeRender(); }
+    QE.err = '';
+    const item = {type:f.type, text, answerText:f.answerText.trim(),
+      options: f.type==='mc' ? f.options.map(o=>o.trim()) : [], answer: f.type==='mc' ? +f.answer : String(f.answer).trim()};
+    if(f.id) item.id = f.id;
+    const r = await qeSend('saveQuestion', {item}, f.id ? '✅ 문제를 고쳤습니다' : '✅ 문제를 추가했습니다');
+    if(r.ok){ QE.form = null; QE.err = ''; }
+    else QE.err = '저장하지 못했습니다: ' + errText(r) + ' — 입력한 내용은 그대로 있으니 다시 눌러 주세요';
+    return qeRender();
+  }
+  if(a==='del' && q){
+    const i = qs.indexOf(q) + 1;
+    const live = A.st && A.st.mode==='quiz' && A.st.question && String(A.st.question.id)===String(q.id);
+    if(!confirm(`${i}번 문제를 지울까요?\n"${q.text}"` + (live ? '\n(지금 출제 중인 문제입니다. 지워도 진행 중인 퀴즈는 그대로 이어집니다.)' : ''))) return;
+    if(QE.form){ qeCollect(); }
+    return qeSend('deleteQuestion', {qid:q.id}, `✅ ${i}번 문제를 지웠습니다`);
+  }
+  if((a==='up' || a==='down') && q){
+    const i = qs.indexOf(q), to = a==='up' ? i : i+2;   // to 는 1부터 — 다시 보내도 결과가 같다
+    if(to<1 || to>qs.length) return;
+    if(QE.form){ qeCollect(); }
+    return qeSend('moveQuestion', {qid:q.id, to}, '');
+  }
 }
 
 /* ---------- 스크린 (B화면) ----------

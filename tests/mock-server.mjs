@@ -10,9 +10,18 @@ function seed(){
 seed(); pws={}; for(let n=1;n<=40;n++) pws[n]=String(1000+n*7);
 const Q=r=>({id:r[0],idx:r[1],type:r[2],text:r[3],options:String(r[4]).split('|'),answer:r[5],answerText:String(r[6]||r[5])});
 const auth=b=>String(b.pin)===S.pin;
+let qSeq=1, failNext='', failLeft=0;
+const reidx=()=>questions.forEach((r,i)=>{r[1]=i+1});
+const qc=x=>String(x??'').replace(/[\r\n\t]+/g,' ').trim();
+function qValidate(it){ if(!it||typeof it!=='object')return{error:'bad item'}; const type=it.type==='dt'?'dt':it.type==='mc'?'mc':''; if(!type)return{error:'문제 종류(객관식/주관식)를 골라 주세요'};
+  const text=qc(it.text); if(!text)return{error:'문제 내용을 입력해 주세요'}; if(text.length>200)return{error:'문제는 200자까지 쓸 수 있습니다'}; const note=qc(it.answerText);
+  if(type==='mc'){ const o=(Array.isArray(it.options)?it.options:[]).map(x=>qc(x).replace(/\|/g,'/')); if(o.length<2||o.length>6)return{error:'객관식 보기는 2~6개여야 합니다'}; if(o.some(x=>!x))return{error:'빈 보기가 있습니다'};
+    const a=Number(it.answer); if(String(it.answer)===''||!Number.isInteger(a)||a<0||a>=o.length)return{error:'정답 보기를 골라 주세요'}; return{row:[String(it.id||''),0,'mc',text,o.join('|'),a,note]}; }
+  const ans=qc(it.answer); if(!ans)return{error:'정답을 입력해 주세요'}; return{row:[String(it.id||''),0,'dt',text,'',ans,note||ans]}; }
 function getState(){ const teams=S.teams.split('|'),songs=S.songs.split('|'); const p=S.mode.split('_'); const q=S.question?JSON.parse(S.question):null;
   return {ok:true,mode:p[0],closed:p[1]!=='open',question:q,teams:teams.map((t,i)=>({name:t,song:songs[i]||''})),votes:p[0]==='result'?teams.map((_,i)=>votes.filter(v=>String(v.team)===String(i)).length):[],voteCount:votes.length,votedTables:votes.map(v=>+v.table).sort((a,b)=>a-b),answerOrder:q?quiz.filter(x=>x.qid===q.id).sort((a,b)=>a.ts-b.ts).map(x=>+x.table):[],answers:(q&&p[0]==='quiz'&&p[1]!=='open')?quiz.filter(x=>x.qid===q.id).sort((a,b)=>a.ts-b.ts).map(x=>({table:+x.table,answer:q.type==='mc'?+x.answer:String(x.answer),ts:x.ts})):[],highlightTeam:S.highlightTeam}; }
 function act(a,b){
+  if(failNext&&a===failNext){ if(--failLeft<=0) failNext=''; return {ok:false,error:'Exception: 테스트용 실패'}; }
   switch(a){
     case 'getState': return getState();
     case '__bulkAnswers': { const q=S.question?JSON.parse(S.question):null; if(!q)return{ok:false}; const arr=JSON.parse(b.list||'[]'); let t=Date.now(); for(const [tb,an] of arr){ if(!quiz.some(x=>String(x.table)===String(tb)&&x.qid===q.id)) quiz.push({table:tb,qid:q.id,answer:an,ts:t++}); } return{ok:true,n:arr.length}; }
@@ -27,6 +36,15 @@ function act(a,b){
     case 'listTablePws': if(!auth(b))return{ok:false,error:'auth'}; return{ok:true,pws:Object.entries(pws).map(([n,p])=>[+n,p])};
     case 'highlight': if(!auth(b))return{ok:false,error:'auth'}; S.highlightTeam=String(b.team||''); return{ok:true,team:S.highlightTeam};
     case 'setTeams': if(!auth(b))return{ok:false,error:'auth'}; S.teams=b.teams; S.songs=b.songs||''; return{ok:true};
+    case 'saveQuestion': { if(!auth(b))return{ok:false,error:'auth'}; let it=b.item; if(typeof it==='string'){try{it=JSON.parse(it)}catch(e){it=null}}
+      const v=qValidate(it); if(v.error)return{ok:false,error:v.error}; const row=v.row;
+      const at=row[0]?questions.findIndex(r=>r[0]===row[0]):-1;
+      if(at>=0) questions[at]=row; else { if(row[0])return{ok:false,error:'그 문제를 찾지 못했습니다(다른 기기에서 지웠을 수 있음)'}; if(questions.length>=50)return{ok:false,error:'문제는 최대 50개까지입니다'}; row[0]='q'+Date.now().toString(36)+(qSeq++); questions.push(row); }
+      reidx(); return{ok:true,id:row[0],questions:questions.map(Q)}; }
+    case 'deleteQuestion': { if(!auth(b))return{ok:false,error:'auth'}; const at=questions.findIndex(r=>r[0]===String(b.qid)); if(at>=0)questions.splice(at,1); reidx(); return{ok:true,questions:questions.map(Q)}; }
+    case 'moveQuestion': { if(!auth(b))return{ok:false,error:'auth'}; const at=questions.findIndex(r=>r[0]===String(b.qid)); if(at<0)return{ok:false,error:'no question'};
+      let to=b.to!==undefined&&b.to!==''?(+b.to)-1:at+((+b.dir)<0?-1:1); to=Math.max(0,Math.min(questions.length-1,to)); const r=questions.splice(at,1)[0]; questions.splice(to,0,r); reidx(); return{ok:true,questions:questions.map(Q)}; }
+    case '__failNext': failNext=String(b.q||''); failLeft=+(b.list||3); return{ok:true};
     case 'seedDemo': if(!auth(b))return{ok:false,error:'auth'}; seed(); return{ok:true,quizCount:7};
     default: return {ok:true,mode:'ready'};
   }
@@ -37,7 +55,7 @@ http.createServer((req,res)=>{
   if(u.pathname==='/api'){
     if(req.method!=='GET'){ res.writeHead(200,{'Content-Type':'application/json','Access-Control-Allow-Origin':'*'}); return res.end('{"ok":true,"mode":"ready"}'); }
     const p=Object.fromEntries(u.searchParams); let b={}; if(p.d){try{b=JSON.parse(p.d)}catch(e){}}
-    Object.assign(b,{list:p.list,table:p.table,team:p.team,qid:p.qid,answer:p.answer,pin:p.pin,mode:p.mode,open:p.open,q:p.q});
+    Object.assign(b,{to:p.to,dir:p.dir,list:p.list,table:p.table,team:p.team,qid:p.qid,answer:p.answer,pin:p.pin,mode:p.mode,open:p.open,q:p.q});
     const out=JSON.stringify(act(p.action,b)); log.push(p.action);
     return setTimeout(()=>{ res.writeHead(200,{'Content-Type':'application/json','Access-Control-Allow-Origin':'*'}); res.end(out); }, LAG);
   }
