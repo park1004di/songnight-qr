@@ -1,8 +1,8 @@
 # Apps Script 백엔드 버전 안내 + 배포 절차
 
 > 2026 송년회 QR 시스템 · 2026-12-09 기준
-> **지금 운영 중: `docs/apps-script-backend.js` (= v8-mirror)** — 2026-12-09 에 배포 완료, 정상 동작 확인됨
-> **차기판: `docs/apps-script-backend-v8fast.js` (= v8-fast)** — 스크린 폴링 최적화용. 12/19 리허설 전 붙여넣기 **불필요**
+> **배포본: `docs/apps-script-backend.js` (= v9-cache)** — `?action=version` 이 `v9-cache` 이면 반영 완료
+> **사용 금지: `docs/apps-script-backend-v8fast.js` (= v8-fast)** — 투표·정답 쓰기에 잠금이 없어 동시 제출 시 유실(tools/test-v9-concurrency.js 로 재현). 참고용으로만 보관
 > **롤백: `docs/apps-script-backend-v7.js`** — 예전 버전(느림)
 
 ## 지금 운영 중인 버전이 정상인지 (실측 · 2026-12-09)

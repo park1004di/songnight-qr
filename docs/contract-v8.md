@@ -81,7 +81,7 @@ const r = await SnSync.run({
 | 지연 | `stateVer` 100회 평균 1초 미만 |
 | v7 대비 | 읽기 왕복이 시트 읽기 없이 동작(캐시 경로) |
 
-## 6. 배포 순서 (차기판 v8-fast 기준)
+## 6. 배포 순서 (참고용 — v8-fast 는 잠금 없음으로 사용 금지, 배포본은 docs/apps-script-backend.js = v9-cache)
 
 1. `docs/apps-script-backend-v8fast.js` 를 Apps Script 에 붙여넣기 → 저장 → 새 버전 배포 (5분)
 2. `version` 으로 `v8-fast` 확인
