@@ -22,9 +22,7 @@ function card(inner){
      쿼리에서 읽어 d를 덮어쓰기 때문(빠뜨리면 undefined로 덮인다).
    - 같은 값을 d(JSON)에도 넣는다: pw처럼 쿼리 목록에 없는 값은 d에서만 읽힌다.
    형태: call(action, params) -> Promise<JSON>. 실패 시 {ok:false, error:'network'|'timeout'}. */
-async function call(action, data){
-  if (FB_API) return FB_API.call(action, data||{});
-  const params = Object.assign({}, data||{});
+async function callOnce(action, params){
   const u = new URL(API_URL);
   u.searchParams.set('action', action);
   for(const [k,v] of Object.entries(params)){
@@ -32,7 +30,7 @@ async function call(action, data){
   }
   if(Object.keys(params).length) u.searchParams.set('d', JSON.stringify(params));
   const ctrl = new AbortController();
-  const timer = setTimeout(()=>ctrl.abort(), 20000);
+  const timer = setTimeout(()=>ctrl.abort(), 15000);
   try{
     const r = await fetch(u.toString(), {method:'GET', signal:ctrl.signal, cache:'no-store'});
     clearTimeout(timer);
@@ -41,6 +39,34 @@ async function call(action, data){
     clearTimeout(timer);
     return {ok:false, error: e && e.name==='AbortError' ? 'timeout' : 'network'};
   }
+}
+/* 다시 보내도 되는 실패인가: 연결 끊김·시간 초과·HTML 오류 화면(=network)과
+   Apps Script 쪽 일시 오류(동시 실행 한도, 락 대기 초과 등 "Exception: ..." 문구).
+   투표·정답은 서버가 테이블별 중복을 막으므로 다시 보내도 표가 두 번 들어가지 않는다
+   (첫 시도가 실제로는 들어갔다면 재시도는 'already voted'로 돌아오고, 화면은 완료로 처리). */
+function retryable(r){
+  const e = String(r && r.error || '');
+  return e==='network' || e==='timeout' || /exception|lock|too many|service|unavailable|timed out/i.test(e);
+}
+/* 형태: call(action, params, opts) -> Promise<JSON>.
+   getState 는 폴링이 곧 재시도이므로 한 번만 보낸다. 나머지는 최대 3회(0.6초·1.5초 + 흔들기).
+   opts.onRetry(n) 로 "다시 보내는 중 (2/3)" 같은 표시를 할 수 있다. */
+async function call(action, data, opts){
+  if (FB_API) return FB_API.call(action, data||{});
+  const params = Object.assign({}, data||{});
+  // nextQuestion 은 다시 보내면 문제를 하나 건너뛸 수 있고, seedDemo 는 초기화라 한 번만 보낸다.
+  const tries = (action==='getState' || action==='nextQuestion' || action==='seedDemo') ? 1 : 3;
+  let r;
+  for(let i=1; i<=tries; i++){
+    if(i>1){
+      if(opts && opts.onRetry) try{ opts.onRetry(i, tries); }catch(e){}
+      await new Promise(res=>setTimeout(res, (i===2?600:1500) + Math.random()*700));
+    }
+    r = await callOnce(action, params);
+    if(r && r.ok) return r;
+    if(!retryable(r)) return r;
+  }
+  return r;
 }
 
 /* ---------- 공통 도우미 ---------- */
@@ -133,6 +159,7 @@ async function attendee(tableNo){
   tableGate(tableNo);
 }
 
+const GUEST_POLL_MS = 5000, GUEST_JITTER_MS = 1500;
 let guestTimer = null, guestView = '', guestBusy = false;
 function startGuest(tableNo){
   guestShell(tableNo); guestView = '';
@@ -141,8 +168,10 @@ function startGuest(tableNo){
     guestBusy = true;
     try{ await guestTick(tableNo); } finally { guestBusy = false; }
   };
-  tick();
-  clearInterval(guestTimer); guestTimer = setInterval(tick, 6000);
+  clearTimeout(guestTimer);
+  const loop = async()=>{ await tick(); guestTimer = setTimeout(loop, GUEST_POLL_MS + Math.random()*GUEST_JITTER_MS); };
+  // 첫 조회도 0~1초 흩어서 시작한다(행사장에서 40대가 동시에 QR을 열 때 대비)
+  guestTimer = setTimeout(loop, Math.random()*1000);
 }
 async function guestTick(tableNo){
   const body = document.getElementById('body'); if(!body) return;
@@ -198,7 +227,7 @@ function guestVote(body, tableNo, st){
     const err = document.getElementById('err'), btn = document.getElementById('send');
     if(sel==null){ err.textContent = '팀을 먼저 골라 주세요'; return; }
     btn.disabled = true; btn.textContent = '보내는 중…';
-    const r = await call('vote', {table:tableNo, team:sel, pw:tablePw(tableNo)});
+    const r = await call('vote', {table:tableNo, team:sel, pw:tablePw(tableNo)}, {onRetry:(n,m)=>{ btn.textContent = `다시 보내는 중… (${n}/${m})`; }});
     if(r.ok || r.error==='already voted'){
       localStorage.setItem(DONE_KEY(tableNo,'vote'), r.ok ? teams[sel].name : '이미 다른 팀');
       localStorage.setItem(DONE_KEY(tableNo,'vote')+'_at', Date.now());
@@ -229,7 +258,7 @@ function guestQuiz(body, tableNo, q){
     if(q.type==='mc'){ if(sel==null){ err.textContent='보기를 먼저 골라 주세요'; return; } answer = sel; }
     else { answer = (document.getElementById('ta').value||'').trim(); if(!answer){ err.textContent='답을 입력해 주세요'; return; } }
     btn.disabled = true; btn.textContent = '보내는 중…';
-    const r = await call('quizAnswer', {table:tableNo, qid:q.id, answer, pw:tablePw(tableNo)});
+    const r = await call('quizAnswer', {table:tableNo, qid:q.id, answer, pw:tablePw(tableNo)}, {onRetry:(n,m)=>{ btn.textContent = `다시 보내는 중… (${n}/${m})`; }});
     if(r.ok || r.error==='already'){
       localStorage.setItem(DONE_KEY(tableNo,'q_'+q.id), '1');
       localStorage.setItem(DONE_KEY(tableNo,'q_'+q.id)+'_at', Date.now()); guestView = '';
