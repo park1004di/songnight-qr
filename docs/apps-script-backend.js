@@ -65,7 +65,7 @@ function doGet(e) {
       case 'listQuestions': return json(listQuestions(body));
       case 'askQuestion': return json(withLock(() => askQuestion(body)));
       case 'highlight': return json(withLock(() => highlightTeam(body)));
-      case 'version': return json({ ok: true, version: 'v9-cache' });   // 배포 확인용 표기(캐시판)
+      case 'version': return json({ ok: true, version: 'v10-hidden' });   // 배포 확인용 표기(v9-cache + 득표수 숨김·투표완료 테이블)
       default: return json({ ok: true, mode: 'ready' });
     }
   } catch (err) {
@@ -242,10 +242,14 @@ function buildView() {
     const mq = mirrorQFrom(all);
     if (String(mq.qid) === String(q.id)) ao = (mq.items || []).map(it => Number(it.table));
   }
+  /* 팀별 득표수는 최종 결과(result) 화면에서만 내려준다 — 투표 중에는 폰·스크린·관리자 누구도 점수를 볼 수 없다.
+     대신 투표를 마친 테이블 번호(votedTables)를 내려 관리자가 미투표 테이블을 확인한다. */
+  const showVotes = parts[0] === 'result';
+  const votedTables = Object.keys(v.tables || {}).map(Number).filter(n => n > 0).sort((a, b) => a - b);
   const view = {
     ok: true, mode: parts[0] || 'idle', closed: parts[1] !== 'open', question: q,
     teams: teams.map((t, i) => ({ name: t, song: songs[i] || '' })),
-    votes: counts, voteCount: Number(v.count || 0),
+    votes: showVotes ? counts : [], voteCount: Number(v.count || 0), votedTables: votedTables,
     answerOrder: ao, highlightTeam: String(m.highlightTeam || '')
   };
   try { cache().put(VIEW_KEY, JSON.stringify(view), VIEW_TTL); } catch (x) { /* 캐시 실패는 무시 */ }

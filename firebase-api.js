@@ -328,12 +328,13 @@
         var pm = parseMode(pub.mode);
         var closedFlag = pm.hasSuffix ? pm.closed : !!pub.closed;
         var counts = teams.map(function () { return 0; });
-        var voteCount = 0;
+        var voteCount = 0, votedTables = [];
         Object.keys(votesRaw).forEach(function (k) {
           var rec = votesRaw[k];
           /* 숫자 키 노드는 RTDB 가 배열로 돌려주므로 빈 슬롯(null) 을 건너뛴다 */
           if (!rec || typeof rec !== 'object') return;
           voteCount++;
+          if (Number(k) > 0) votedTables.push(Number(k));
           var idx = Number(rec.team);
           if (idx >= 0 && idx < counts.length) counts[idx]++;
         });
@@ -376,8 +377,10 @@
           closed: closedFlag,
           question: q,
           teams: teams,
-          votes: counts,
+          /* 득표수는 최종 결과 화면에서만 (Apps Script 와 같은 규칙) */
+          votes: pm.mode === 'result' ? counts : [],
           voteCount: voteCount,
+          votedTables: votedTables.sort(function (a, b) { return a - b; }),
           answerOrder: answerOrder,
           highlightTeam: pub.highlightTeam || '',
           sheetNote: 'Firebase RTDB'

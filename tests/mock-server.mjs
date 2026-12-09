@@ -11,7 +11,7 @@ seed(); pws={}; for(let n=1;n<=40;n++) pws[n]=String(1000+n*7);
 const Q=r=>({id:r[0],idx:r[1],type:r[2],text:r[3],options:String(r[4]).split('|'),answer:r[5],answerText:String(r[6]||r[5])});
 const auth=b=>String(b.pin)===S.pin;
 function getState(){ const teams=S.teams.split('|'),songs=S.songs.split('|'); const p=S.mode.split('_'); const q=S.question?JSON.parse(S.question):null;
-  return {ok:true,mode:p[0],closed:p[1]!=='open',question:q,teams:teams.map((t,i)=>({name:t,song:songs[i]||''})),votes:teams.map((_,i)=>votes.filter(v=>String(v.team)===String(i)).length),voteCount:votes.length,answerOrder:q?quiz.filter(x=>x.qid===q.id).sort((a,b)=>a.ts-b.ts).map(x=>+x.table):[],highlightTeam:S.highlightTeam}; }
+  return {ok:true,mode:p[0],closed:p[1]!=='open',question:q,teams:teams.map((t,i)=>({name:t,song:songs[i]||''})),votes:p[0]==='result'?teams.map((_,i)=>votes.filter(v=>String(v.team)===String(i)).length):[],voteCount:votes.length,votedTables:votes.map(v=>+v.table).sort((a,b)=>a-b),answerOrder:q?quiz.filter(x=>x.qid===q.id).sort((a,b)=>a.ts-b.ts).map(x=>+x.table):[],highlightTeam:S.highlightTeam}; }
 function act(a,b){
   switch(a){
     case 'getState': return getState();

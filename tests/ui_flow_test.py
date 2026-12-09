@@ -55,6 +55,13 @@ def run(rnd, shots):
         chk(wait_text(ph,'[data-testid=guest-body]','투표 완료'),f'테이블{i+1} 투표 완료')
     chk(wait_text(adm,'[data-testid=vote-count]','3',5000),'관리자 집계 3표')
     chk(wait_text(scr,'[data-testid=screen-root]','테이블 폰에서 투표',3000),'스크린 투표 진행 문구')
+    # 득표수 비공개 + 미투표 테이블 표시
+    chk(scr.locator('.s-team .vt, .s-team .bar').count()==0,'투표 중 스크린에 득표수·막대 없음')
+    chk(adm.locator('.t-card .vt:visible').count()==0,'투표 중 관리자 팀 카드에 득표수 없음')
+    chk(wait_text(adm,'[data-testid=vote-missing-count]','37곳',5000),'관리자 미투표 37곳')
+    miss=adm.eval_on_selector_all('[data-testid=vote-missing] .miss-t','els=>els.map(e=>+e.textContent)')
+    chk(miss[:3]==[4,5,6] and 1 not in miss and 3 not in miss and len(miss)==37,f'미투표 목록에서 투표한 1~3번 제외 ({miss[:5]}…)')
+    chk(wait_text(scr,'[data-testid=screen-root]','투표 완료 3 / 40',3000),'스크린 투표 완료 테이블 수')
     # 중복 투표 (서버 직접)
     import urllib.request, json
     r=json.load(urllib.request.urlopen(B+'api?action=vote&table=1&team=0&pw=1007'))
@@ -100,6 +107,8 @@ def run(rnd, shots):
     chk(wait_text(phones[2],'[data-testid=guest-body]','마감',8000),'폰 투표 마감')
     adm.click('summary'); adm.click('[data-testid=act-result]')
     chk(wait_text(scr,'[data-testid=screen-root]','최종 결과',4000),'스크린 최종 결과')
+    chk(wait_text(scr,'#sSub','총 3표',4000),'최종 결과에서 득표수 공개(총 3표)')
+    chk(scr.locator('.s-team .vt').count()==5,'최종 결과 팀별 득표 표시')
     if shots: scr.screenshot(path=f'{shots}/screen_result.png')
     chk(adm.evaluate("window.__rid")==root_id,'전체 흐름 동안 관리자 리로드 없음')
     b.close()

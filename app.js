@@ -186,7 +186,8 @@ async function guestTick(tableNo){
   // 방금 보낸 것(60초 이내)은 서버 반영 전이라도 완료로 본다.
   const fresh = k2 => { const t = +(localStorage.getItem(k2+'_at')||0); return Date.now()-t < 60000; };
   const vKey = DONE_KEY(tableNo,'vote'), qKey = DONE_KEY(tableNo,'q_'+qid);
-  if(localStorage.getItem(vKey) && !(+st.voteCount>0) && !fresh(vKey)){ localStorage.removeItem(vKey); }
+  const serverVoted = Array.isArray(st.votedTables) ? st.votedTables.map(Number).includes(+tableNo) : (+st.voteCount>0);
+  if(localStorage.getItem(vKey) && !serverVoted && !fresh(vKey)){ localStorage.removeItem(vKey); }
   if(qid && localStorage.getItem(qKey) && !(st.answerOrder||[]).map(Number).includes(+tableNo) && !fresh(qKey)){ localStorage.removeItem(qKey); }
   const voted = !!localStorage.getItem(vKey);
   const answered = qid && !!localStorage.getItem(qKey);
@@ -352,7 +353,12 @@ function adminMain(pin){
         <button class="btn ghost main-btn" data-act="songMain" data-testid="act-song-main">📺 노래자랑 메인화면 스크린에 띄우기</button>
         <p class="pane-help">팀 카드를 누르면 스크린에 그 팀이 크게 강조됩니다. 득표와는 관계없습니다.</p>
         <div class="team-grid" id="teamGrid" data-testid="team-grid"></div>
-        <p class="a-count">투표한 테이블: <b id="aVoteCount" data-testid="vote-count">0</b> / 40</p>
+        <div class="a-voted" data-testid="vote-status">
+          <p class="a-count">투표한 테이블: <b id="aVoteCount" data-testid="vote-count">0</b> / 40</p>
+          <p class="a-miss-h">아직 투표하지 않은 테이블 <span id="aMissN" data-testid="vote-missing-count"></span></p>
+          <div class="a-miss" id="aMiss" data-testid="vote-missing"></div>
+          <p class="pane-help">득표수는 투표 중에는 보이지 않고, 최종 결과 화면을 띄울 때 스크린에 공개됩니다.</p>
+        </div>
       </section>
 
       <section class="pane" id="pane-quiz" data-pane="quiz" hidden>
@@ -600,12 +606,13 @@ function adminRender(failed){
 
   // 팀 카드: 처음 한 번 만들고, 이후에는 글자·득표·강조 클래스만 바꾼다
   const teams = st.teams || [], votes = st.votes || [];
+  const showVotes = st.mode==='result' && votes.length===teams.length;   // 득표수는 최종 결과 때만
   const grid = $('teamGrid');
   if(grid.children.length !== teams.length){
     grid.innerHTML = teams.map((t,i)=>`
       <button type="button" class="t-card" data-team="${i}" data-testid="team-card-${i+1}">
         <span class="no">${i+1}</span><span class="nm"></span><span class="sg"></span>
-        <span class="vt"><b data-role="v">0</b>표</span><span class="on-air">스크린 강조 중</span>
+        <span class="vt" hidden><b data-role="v">0</b>표</span><span class="on-air">스크린 강조 중</span>
       </button>`).join('');
     adminTeamEditor(teams);
   }
@@ -614,9 +621,11 @@ function adminRender(failed){
     c.querySelector('.nm').textContent = t.name;
     c.querySelector('.sg').textContent = t.song || '';
     c.querySelector('[data-role=v]').textContent = votes[i] ?? 0;
+    c.querySelector('.vt').hidden = !showVotes;
     c.classList.toggle('hl', !!st.highlightTeam && st.highlightTeam===t.name);
   });
   $('aVoteCount').textContent = st.voteCount ?? votes.reduce((a,b)=>a+(+b||0),0);
+  adminMissing(st);
   const vt = $('voteToggle');
   const voteOpen = st.mode==='vote' && !st.closed;
   if(!vt.classList.contains('busy')){
@@ -654,6 +663,21 @@ function adminTeamEditor(teams){
    2초마다 상태를 받아, 화면 종류가 바뀔 때만 뼈대를 새로 만들고 나머지는 숫자·글자만 바꾼다. */
 const SCREEN_POLL_MS = 2000;
 const S = { kind:'', key:'', busy:false, lastOk:0 };
+const TABLE_COUNT = 40;
+function adminMissing(st){
+  const box = document.getElementById('aMiss'); if(!box) return;
+  const known = Array.isArray(st.votedTables);
+  const done = new Set((st.votedTables||[]).map(Number));
+  const miss = [];
+  for(let n=1;n<=TABLE_COUNT;n++) if(!done.has(n)) miss.push(n);
+  const key = known ? miss.join(',') : '?';
+  if(box.dataset.key === key) return;
+  box.dataset.key = key;
+  const nEl = document.getElementById('aMissN');
+  if(!known){ nEl.textContent = ''; box.innerHTML = '<p class="muted">서버 파일을 새로 붙여넣으면 여기에 테이블 번호가 표시됩니다</p>'; return; }
+  nEl.textContent = miss.length ? `(${miss.length}곳)` : '';
+  box.innerHTML = miss.length ? miss.map(n=>`<span class="miss-t">${n}</span>`).join('') : '<p class="all-done">✅ 모든 테이블이 투표했습니다</p>';
+}
 function screenKindFor(st, fixed){
   if(fixed && fixed!=='auto') return fixed;
   const m = st.mode;
@@ -694,9 +718,9 @@ function screenBuild(kind, st){
     inner = `<h1 class="s-title">${kind==='vote' ? '🎤 노래자랑 투표' : '🏆 최종 결과'}</h1>
       <p class="s-sub" id="sSub"></p>
       <div class="s-stage" id="sStage" hidden><small>지금 무대</small><b id="sStageName"></b><span id="sStageSong"></span></div>
-      <div class="s-teams" id="sTeams">${teams.map((t,i)=>`
+      <div class="s-teams${kind==='vote' ? ' novote' : ''}" id="sTeams">${teams.map((t,i)=>`
         <div class="s-team" data-i="${i}"><span class="no">${i+1}</span><span class="nm">${esc(t.name)}</span>
-        <span class="bar"><i></i></span><b class="vt">0</b></div>`).join('')}</div>`;
+        ${kind==='result' ? '<span class="bar"><i></i></span><b class="vt">0</b>' : `<span class="sg">${esc(t.song||'')}</span>`}</div>`).join('')}</div>`;
   } else if(kind==='quiz'){
     const q = st.question;
     inner = q ? `<h1 class="s-title">❓ 퀴즈 ${esc(q.idx)}</h1>
@@ -745,12 +769,15 @@ function screenUpdate(kind, st){
   if(kind==='vote' || kind==='result'){
     const max = Math.max(1, ...votes);
     const sub = document.getElementById('sSub');
-    if(kind==='vote') sub.textContent = st.mode==='vote' && !st.closed ? '테이블 폰에서 투표해 주세요!' : '투표 마감 — 집계 중';
+    const nDone = +st.voteCount || 0;
+    if(kind==='vote') sub.textContent = st.mode==='vote' && !st.closed ? `테이블 폰에서 투표해 주세요!  (투표 완료 ${nDone} / ${TABLE_COUNT} 테이블)` : '투표 마감 — 집계 중';
     else sub.textContent = `총 ${votes.reduce((a,b)=>a+b,0)}표`;
     const rows = [...document.querySelectorAll('.s-team')];
     rows.forEach((row,i)=>{
-      row.querySelector('.vt').textContent = votes[i] ?? 0;
-      row.querySelector('.bar i').style.width = Math.round(100*(votes[i]||0)/max) + '%';
+      if(kind==='result'){
+        row.querySelector('.vt').textContent = votes[i] ?? 0;
+        row.querySelector('.bar i').style.width = Math.round(100*(votes[i]||0)/max) + '%';
+      }
       row.classList.toggle('hl', !!st.highlightTeam && teams[i] && teams[i].name===st.highlightTeam);
     });
     if(kind==='result'){

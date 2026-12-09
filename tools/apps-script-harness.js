@@ -192,6 +192,10 @@ function runSuite(file) {
   check('동시 40표 전부 기록', okCount === 40, okCount + '/40');
   r = c({ action: 'getState' });
   check('투표 수 40', r.voteCount === 40, 'voteCount=' + r.voteCount);
+  check('투표 중에는 득표수를 내려주지 않음', Array.isArray(r.votes) && r.votes.length === 0, 'votes=' + JSON.stringify(r.votes));
+  check('투표 완료 테이블 40곳 목록', (r.votedTables || []).length === 40 && r.votedTables[0] === 1 && r.votedTables[39] === 40, JSON.stringify(r.votedTables));
+  c({ action: 'setMode', pin: PIN, mode: 'result', open: 'true' });
+  r = c({ action: 'getState' });
   const sum = (r.votes || []).reduce((a, b) => a + b, 0);
   check('팀별 집계 합계 40', sum === 40, '합계=' + sum + ' 분포=[' + (r.votes || []).join(',') + ']');
   const dups = [];
@@ -220,8 +224,12 @@ function runSuite(file) {
   check('투표 성공', vr.ok === true, 'error=' + vr.error);
   const post = c({ action: 'getState' });
   check('투표 직후 getState 에 그 표가 바로 보인다',
-    post.voteCount === pre.voteCount + 1 && post.votes[2] === pre.votes[2] + 1,
-    `voteCount ${pre.voteCount}→${post.voteCount}, 3번팀 ${pre.votes[2]}→${post.votes[2]}`);
+    post.voteCount === pre.voteCount + 1 && (post.votedTables || []).includes(7) && !(pre.votedTables || []).includes(7),
+    `voteCount ${pre.voteCount}→${post.voteCount}, votedTables=${JSON.stringify(post.votedTables)}`);
+  c({ action: 'setMode', pin: PIN, mode: 'result', open: 'true' });
+  const res = c({ action: 'getState' });
+  check('최종 결과에서만 득표수 공개(3번팀 1표)', res.votes[2] === 1, 'votes=' + JSON.stringify(res.votes));
+  c({ action: 'setMode', pin: PIN, mode: 'vote', open: 'true' });
   const dup = c({ action: 'vote', table: '7', team: '2', pw: PW['7'] });
   check('캐시 갱신 후에도 중복 투표는 거부', dup.ok === false, 'error=' + dup.error);
   c({ action: 'setMode', pin: PIN, mode: 'vote', open: 'false' });
@@ -231,7 +239,7 @@ function runSuite(file) {
   section('7. 응답 모양이 v7 과 같은가');
   const shape = c({ action: 'getState' });
   const keys = Object.keys(shape).sort().join(',');
-  const expected = 'answerOrder,closed,highlightTeam,mode,ok,question,teams,voteCount,votes';
+  const expected = 'answerOrder,closed,highlightTeam,mode,ok,question,teams,voteCount,votedTables,votes';
   check('getState 응답 필드 동일', keys === expected, keys);
   const qShape = c({ action: 'askQuestion', pin: PIN, qid: 'q1' });
   check('askQuestion 응답 필드 동일',

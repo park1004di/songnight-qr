@@ -155,14 +155,25 @@ ok('투표 모드 열림', open.ok === true, JSON.stringify(open));
 // 집계 초기화(샘플 잔여 제거)
 call('seedDemo', { pin: '1226' });
 call('setMode', { pin: '1226', mode: 'vote', open: 'true' });
+/* 투표·정답은 표 비밀번호 서버 검증을 거치므로 실제 비밀번호를 싣는다 */
+const PWS = {}; (call('listTablePws', { pin: '1226' }).pws || []).forEach(r => { PWS[String(r[0])] = String(r[1]); });
+/* 득표수는 result 모드에서만 내려오므로 집계 확인은 잠깐 result 로 바꿔 읽고 되돌린다 */
+function tally(back) {
+  call('setMode', { pin: '1226', mode: 'result', open: 'true' });
+  const st = call('getState', {});
+  if (back) call('setMode', { pin: '1226', mode: back.mode, open: back.open });
+  return st;
+}
 
 /* ---------------- 1) 40표 동시 투표(병렬 wave) ---------------- */
 section('1) 40테이블 동시 투표 (wave 스냅샷 재현)');
 const votes = [];
-for (let n = 1; n <= 40; n++) votes.push({ action: 'vote', params: { table: String(n), team: n % 5 } });
+for (let n = 1; n <= 40; n++) votes.push({ action: 'vote', params: { table: String(n), team: n % 5, pw: PWS[String(n)] } });
 const vres = callWave(votes);
 const vok = vres.filter(r => r.ok === true).length;
-const st1 = call('getState', {});
+const st1v = call('getState', {});
+ok('투표 중 득표수 비공개 + 투표완료 테이블 40곳', (st1v.votes || []).length === 0 && (st1v.votedTables || []).length === 40, 'votes=' + JSON.stringify(st1v.votes) + ' voted=' + (st1v.votedTables || []).length);
+const st1 = tally({ mode: 'vote', open: 'true' });
 const sum = (st1.votes || []).reduce((a, b) => a + b, 0);
 ok('40표 요청 모두 성공 응답', vok === 40, '성공 ' + vok + '/40 · 오답 ' + JSON.stringify(vres.filter(r => r.ok !== true).slice(0, 3)));
 ok('집계 합계 40 (표 유실 없음)', sum === 40, '합계 ' + sum + ' · ' + JSON.stringify(st1.votes));
@@ -171,10 +182,10 @@ ok('투표 수 40', Number(st1.voteCount) === 40, 'voteCount=' + st1.voteCount);
 /* ---------------- 2) 같은 테이블 40표 동시 중복 투표 ---------------- */
 section('2) 이미 투표한 40테이블이 다시 동시 투표');
 const dups = [];
-for (let n = 1; n <= 40; n++) dups.push({ action: 'vote', params: { table: String(n), team: 0 } });
+for (let n = 1; n <= 40; n++) dups.push({ action: 'vote', params: { table: String(n), team: 0, pw: PWS[String(n)] } });
 const dres = callWave(dups);
 const rejected = dres.filter(r => r.ok === false).length;
-const st2 = call('getState', {});
+const st2 = tally(null);
 const sum2 = (st2.votes || []).reduce((a, b) => a + b, 0);
 ok('중복 40건 전부 거부', rejected === 40, '거부 ' + rejected + '/40 · ' + JSON.stringify(dres.filter(r => r.ok !== false).slice(0, 3)));
 ok('집계 변하지 않음 (중복 유입 없음)', sum2 === 40, '합계 ' + sum2);
@@ -183,7 +194,7 @@ ok('집계 변하지 않음 (중복 유입 없음)', sum2 === 40, '합계 ' + su
 section('3) 40테이블 동시 정답 제출');
 call('askQuestion', { pin: '1226', qid: 'q1' });
 const ans = [];
-for (let n = 1; n <= 40; n++) ans.push({ action: 'quizAnswer', params: { table: String(n), qid: 'q1', answer: 3 } });
+for (let n = 1; n <= 40; n++) ans.push({ action: 'quizAnswer', params: { table: String(n), qid: 'q1', answer: 3, pw: PWS[String(n)] } });
 const ares = callWave(ans);
 const aok = ares.filter(r => r.ok === true).length;
 const st3 = call('getState', {});
@@ -195,9 +206,9 @@ section('4) 관리자 모드 전환 + 투표 동시 발생');
 call('seedDemo', { pin: '1226' });
 call('setMode', { pin: '1226', mode: 'vote', open: 'true' });
 const mixed = [{ action: 'setMode', params: { pin: '1226', mode: 'vote', open: 'false' } }];
-for (let n = 1; n <= 10; n++) mixed.push({ action: 'vote', params: { table: String(n), team: n % 5 } });
+for (let n = 1; n <= 10; n++) mixed.push({ action: 'vote', params: { table: String(n), team: n % 5, pw: PWS[String(n)] } });
 callWave(mixed);
-const st4 = call('getState', {});
+const st4 = tally(null);
 ok('마감/투표 동시 발생 후에도 상태가 유효', st4.ok === true && (st4.votes || []).length === 5, JSON.stringify(st4.votes));
 
 /* ---------------- 5) 표 비밀번호: 정상 경로 + 미등록 테이블 ---------------- */
