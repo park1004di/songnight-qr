@@ -912,10 +912,13 @@ function screenOffline(){
   el.textContent = off ? '연결 재시도 중…' : '';
   el.style.display = off ? 'block' : 'none';
 }
-/* 대기화면 움직이는 이미지: 파일 이름은 assets/waiting.gif 하나로 고정한다.
-   같은 이름으로 덮어쓰기만 하면 교체된다(?v= 갱신 불필요). waiting.gif 가 없으면 assets/waiting.mp4 를 쓴다.
-   스크린은 1분마다 파일의 ETag(서버가 주는 파일 지문)를 확인해, 바뀌면 새 주소로 다시 불러온다. */
-const WAIT_FILES = ['assets/waiting.gif', 'assets/waiting.mp4'];
+/* 대기화면 배경: 파일 이름이 고정돼 있어 "같은 이름으로 덮어쓰기"만 하면 교체된다.
+   순서: waiting.gif(대체할 수 있는 움직이는 포스터 슬롯) → wait-poster.jpg(현재 남색·금빛 포스터)
+        → waiting.mp4
+   스크린은 1분마다 파일의 ETag(서버가 주는 파일 지문)를 확인해, 바뀌면 새 주소로 다시 불러온다.
+   · 이미지(jpg/png) 를 쓰는 동안에는 화면 가운데 문구를 직접 그린다(글자가 또렷하고 세련되게).
+   · gif 를 넣으면 gif 안에 문구가 들어 있으므로 겹치지 않게 문구를 숨긴다. */
+const WAIT_FILES = ['assets/waiting.gif', 'assets/wait-poster.jpg', 'assets/waiting.mp4'];
 const W = { file:'', tag:'' };
 async function waitProbe(){
   for(const f of WAIT_FILES){
@@ -926,12 +929,23 @@ async function waitProbe(){
   }
   return null;
 }
-function waitMediaHtml(){
+/* 대기화면 가운데 문구 — 남색·금빛 포스터 톤.
+   일시·시간·장소는 넣지 않는다(대표님 지시). */
+const WAIT_TITLE = '<p class="s-wtag">함께한 한 해, 더 빛나는 내일을 위해</p>'
+  + '<h1 class="s-wtitle">한인회 송년의 밤</h1>'
+  + '<div class="s-orn"><i></i><b>✦</b><i></i></div>';
+function waitMediaHtml(withTitle){
   if(!W.file) return '<div class="s-wmedia" id="sWMedia"></div>';
   const src = W.file + '?w=' + W.tag;
-  return `<div class="s-wmedia" id="sWMedia">${W.file.endsWith('.mp4')
-    ? `<video class="wait-media" src="${src}" autoplay muted loop playsinline></video>`
-    : `<img class="wait-bg" src="${src}" alt=""><img class="wait-media" src="${src}" alt="">`}</div>`;
+  if(W.file.endsWith('.mp4'))
+    return `<div class="s-wmedia" id="sWMedia" data-art="video"><video class="wait-media" src="${src}" autoplay muted loop playsinline></video></div>`;
+  if(W.file.endsWith('.gif'))
+    return `<div class="s-wmedia" id="sWMedia" data-art="gif"><img class="wait-bg" src="${src}" alt=""><img class="wait-media" src="${src}" alt=""></div>`;
+  /* 포스터(png) — 가운데 문구는 화면이 직접 그린다(선명하게, 글꼴도 같이) */
+  const center = (withTitle === false) ? '' : `<div class="s-wcenter">${WAIT_TITLE}</div>`;
+  return `<div class="s-wmedia" id="sWMedia" data-art="poster"><img class="wait-poster" src="${src}" alt="">`
+    + center
+    + `<div class="s-motes"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>`;
 }
 async function waitRefresh(){
   const r = await waitProbe();
@@ -994,7 +1008,7 @@ function screenBuild(kind, st){
     media = true;
     inner = `<div class="s-transit">
       <video id="sVideo" src="assets/transit-video.mp4" autoplay muted loop playsinline></video>
-      <div class="s-wait" id="sWait">${waitMediaHtml()}<h1 class="s-cap">잠시 후 시작합니다</h1></div></div>`;
+      <div class="s-wait" id="sWait">${waitMediaHtml(false)}<h1 class="s-cap">잠시 후 시작합니다</h1></div></div>`;
   } else {
     media = true;
     inner = `<div class="s-idle">${waitMediaHtml()}<h1 class="s-sr">2026 미얀마 한인회 송년의 밤</h1>

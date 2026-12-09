@@ -235,6 +235,41 @@ body.screen::before{content:"";position:fixed;inset:0;pointer-events:none;
 .s-wmedia{position:absolute;inset:0;overflow:hidden;background:#e8e0ce}
 .s-wmedia .wait-bg{position:absolute;inset:-6%;width:112%;height:112%;object-fit:cover;filter:blur(28px) brightness(.92);}
 .s-wmedia .wait-media{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+/* 대기화면 포스터(남색·금빛) — 배경 그림이 아주 천천히 떠다니는 느낌 */
+.s-wmedia[data-art="poster"]{background:#080f26}
+.s-wmedia .wait-poster{position:absolute;inset:-3%;width:106%;height:106%;object-fit:cover;
+  animation:posterFloat 26s ease-in-out infinite alternate;will-change:transform}
+@keyframes posterFloat{from{transform:scale(1.02) translate3d(0,0,0)}to{transform:scale(1.10) translate3d(-1.2%,-1%,0)}}
+/* 가운데 문구 */
+.s-wcenter{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:3;
+  display:flex;flex-direction:column;align-items:center;text-align:center;padding:0 6vw;
+  text-shadow:0 .4vh 2.4vh rgba(0,0,0,.75)}
+.s-wtag{font-family:'Nanum Myeongjo','Noto Serif CJK KR',serif;font-size:3.4vh;font-weight:700;
+  color:#f4e6c4;letter-spacing:.55vh;margin-bottom:1.6vh;
+  animation:tagBreath 6s ease-in-out infinite alternate}
+@keyframes tagBreath{from{opacity:.78;letter-spacing:.5vh}to{opacity:1;letter-spacing:.62vh}}
+.s-wtitle{font-family:'Nanum Myeongjo','Noto Serif CJK KR',serif;font-size:8.8vh;font-weight:800;
+  color:var(--gold2);letter-spacing:.7vh;line-height:1.15;white-space:nowrap;
+  text-shadow:0 .5vh 0 #8a6a25,0 1vh 3vh rgba(0,0,0,.7),0 0 5vh rgba(232,200,119,.45);
+  animation:titleGlow 5s ease-in-out infinite alternate}
+@keyframes titleGlow{from{text-shadow:0 .5vh 0 #8a6a25,0 1vh 3vh rgba(0,0,0,.7),0 0 3vh rgba(232,200,119,.3)}
+  to{text-shadow:0 .5vh 0 #8a6a25,0 1vh 3vh rgba(0,0,0,.7),0 0 6vh rgba(232,200,119,.7)}}
+.s-wcenter .s-orn{margin-top:1.6vh;width:min(34vw,560px)}
+/* 떠다니는 금빛 입자 — "움직이는 느낌" */
+.s-motes{position:absolute;inset:0;z-index:2;pointer-events:none}
+.s-motes i{position:absolute;bottom:-4vh;width:.7vh;height:.7vh;border-radius:50%;
+  background:radial-gradient(circle,#fff3cf 0%,rgba(232,200,119,.7) 45%,rgba(232,200,119,0) 100%);
+  animation:moteRise linear infinite}
+.s-motes i:nth-child(1){left:8%;animation-duration:15s;animation-delay:0s;width:.5vh;height:.5vh}
+.s-motes i:nth-child(2){left:19%;animation-duration:19s;animation-delay:2.5s}
+.s-motes i:nth-child(3){left:31%;animation-duration:13s;animation-delay:5s;width:.9vh;height:.9vh}
+.s-motes i:nth-child(4){left:44%;animation-duration:22s;animation-delay:1s;width:.45vh;height:.45vh}
+.s-motes i:nth-child(5){left:57%;animation-duration:17s;animation-delay:7s}
+.s-motes i:nth-child(6){left:69%;animation-duration:21s;animation-delay:3.5s;width:.85vh;height:.85vh}
+.s-motes i:nth-child(7){left:81%;animation-duration:14s;animation-delay:9s;width:.55vh;height:.55vh}
+.s-motes i:nth-child(8){left:92%;animation-duration:20s;animation-delay:4s}
+@keyframes moteRise{0%{transform:translateY(0);opacity:0}
+  12%{opacity:.85}88%{opacity:.7}100%{transform:translateY(-108vh);opacity:0}}
 .s-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .s-stage-ov{position:absolute;left:50%;bottom:4vh;transform:translateX(-50%);margin:0;background:rgba(10,18,48,.86);min-width:40vw}
 .s-transit video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:2}
