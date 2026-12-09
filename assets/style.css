@@ -177,3 +177,10 @@ body.screen{padding:0;overflow:hidden}
 .spark{width:12vh;height:12vh;border-radius:50%;border:.8vh solid rgba(212,175,94,.25);border-top-color:var(--gold2);animation:spin 1.2s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 .s-off{position:fixed;right:1.5vw;bottom:1.5vh;font-size:1.8vh;color:#ff9a9a;background:rgba(0,0,0,.5);padding:.6vh 1vw;border-radius:8px;display:none}
+
+/* 노래자랑·퀴즈 메인화면 */
+.main-btn{width:100%;margin-bottom:12px}
+.s-lineup{width:100%;max-width:1400px;display:flex;flex-direction:column;gap:1vh;margin:.6vh 0 1.6vh}
+.s-li{display:grid;grid-template-columns:7vh minmax(0,1.2fr) minmax(0,1fr);align-items:center;gap:2vw;font-size:3.4vh;font-weight:800;padding:.8vh 1.4vw;border-radius:12px;background:rgba(255,255,255,.06)}
+.s-li .no{color:var(--gold2)}.s-li .nm{text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.s-li .sg{text-align:right;color:var(--gold2);font-size:3.2vh;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

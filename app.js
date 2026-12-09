@@ -1,6 +1,6 @@
 /* ============================================================
    2026 미얀마 한인회 송년회 — QR 참여 시스템 (정적 SPA)
-   참석자 C화면(?table=N) / 관리자 A화면(?admin=1) / 스크린 B화면(?screen=auto|vote|quiz|result|transit)
+   참석자 C화면(?table=N) / 관리자 A화면(?admin=1) / 스크린 B화면(?screen=auto|vote|quiz|result|transit|songmain|quizmain)
    백엔드: Google Apps Script (config.js의 API_URL)
    ============================================================ */
 const qs = new URLSearchParams(location.search);
@@ -73,12 +73,12 @@ async function call(action, data, opts){
 const MODE_LABEL = {
   'idle': '⏸ 대기 화면', 'vote:open': '🎤 노래자랑 투표 진행 중', 'vote:closed': '🗳 투표 마감 · 집계 중',
   'quiz:open': '❓ 퀴즈 진행 중', 'quiz:closed': '✔ 퀴즈 정답 공개', 'transit': '🎬 준비영상 상영 중',
-  'result': '🏆 최종 결과 화면'
+  'result': '🏆 최종 결과 화면', 'songmain': '🎤 노래자랑 메인화면', 'quizmain': '❓ 퀴즈 메인화면'
 };
 function modeKey(st){
   const m = st && st.mode || 'idle';
   if(m==='vote' || m==='quiz') return m + (st.closed ? ':closed' : ':open');
-  if(m==='transit' || m==='result') return m;
+  if(m==='transit' || m==='result' || m==='songmain' || m==='quizmain') return m;
   return 'idle';
 }
 function modeLabel(st){
@@ -201,6 +201,8 @@ async function guestTick(tableNo){
   if(k==='quiz:open' && answered) return guestDone(body, '✅ 제출 완료!', '정답 공개를 기다려 주세요');
   if(k==='quiz:closed') return guestDone(body, '⏰ 답 입력이 마감되었습니다', '스크린에서 정답을 확인해 주세요');
   if(k==='result') return guestDone(body, '🏆 결과 발표 중', '스크린을 봐 주세요');
+  if(k==='songmain') return guestDone(body, '🎤 노래자랑이 곧 시작됩니다', '투표가 열리면 이 화면에 팀 목록이 나옵니다');
+  if(k==='quizmain') return guestDone(body, '❓ 퀴즈가 곧 시작됩니다', '문제가 나오면 이 화면에서 바로 답할 수 있습니다');
   body.innerHTML = '<p class="lead">⏳ 운영진이 준비 중입니다.<br>조금만 기다려 주세요</p>';
 }
 function guestDone(body, title, sub){
@@ -347,12 +349,14 @@ function adminMain(pin){
 
     <main class="a-body">
       <section class="pane" id="pane-song" data-pane="song">
+        <button class="btn ghost main-btn" data-act="songMain" data-testid="act-song-main">📺 노래자랑 메인화면 스크린에 띄우기</button>
         <p class="pane-help">팀 카드를 누르면 스크린에 그 팀이 크게 강조됩니다. 득표와는 관계없습니다.</p>
         <div class="team-grid" id="teamGrid" data-testid="team-grid"></div>
         <p class="a-count">투표한 테이블: <b id="aVoteCount" data-testid="vote-count">0</b> / 40</p>
       </section>
 
       <section class="pane" id="pane-quiz" data-pane="quiz" hidden>
+        <button class="btn ghost main-btn" data-act="quizMain" data-testid="act-quiz-main">📺 퀴즈 메인화면 스크린에 띄우기</button>
         <p class="pane-help">문제를 누르면 바로 출제됩니다. 순서는 자유입니다.</p>
         <div class="q-list" id="qList" data-testid="quiz-list"><p class="muted">문제 목록을 불러오는 중…</p></div>
         <div class="a-sub" id="qLive" data-testid="quiz-live" hidden>
@@ -406,7 +410,7 @@ function adminMain(pin){
       </div>
       <div class="dock" data-dock="quiz" hidden>
         <button class="btn" data-act="reveal" data-testid="act-reveal">✔ 정답 공개 · 마감</button>
-        <button class="btn ghost" data-act="backToVote" data-testid="act-back-vote">↩ 노래자랑 복귀</button>
+        <button class="btn ghost" data-act="backToVote" data-testid="act-back-vote">↩ 노래자랑 메인으로</button>
       </div>
       <div class="dock" data-dock="transit" hidden>
         <button class="btn" data-act="transit" data-testid="act-transit-dock">🎬 준비영상 띄우기</button>
@@ -485,14 +489,22 @@ async function adminClick(e){
     const open = !(st.mode==='vote' && !st.closed);
     return adminDo(t, 'setMode', {mode:'vote', open}, {mode:'vote', closed:!open}, open ? '✅ 투표를 열었습니다' : '✅ 투표를 마감했습니다');
   }
-  if(act==='voteOpen' || act==='backToVote')
-    return adminDo(t, 'setMode', {mode:'vote', open:true}, {mode:'vote', closed:false}, '✅ 노래자랑 투표 화면으로 돌아왔습니다');
+  if(act==='voteOpen')
+    return adminDo(t, 'setMode', {mode:'vote', open:true}, {mode:'vote', closed:false}, '✅ 노래자랑 투표를 열었습니다');
+  // 퀴즈 뒤 복귀는 투표를 열지 않고 노래자랑 메인화면으로만 돌린다(투표는 "투표 열기"를 눌렀을 때만)
+  if(act==='backToVote'){
+    const r = await adminDo(t, 'setMode', {mode:'songmain', open:false}, {mode:'songmain', closed:true}, '✅ 스크린을 노래자랑 메인화면으로 돌렸습니다 (투표는 닫힌 상태)');
+    if(r.ok) adminTab('song');
+    return r;
+  }
   if(act==='reveal'){
     if(st.mode!=='quiz'){ toast('지금은 출제된 퀴즈가 없습니다', true); return; }
     return adminDo(t, 'setMode', {mode:'quiz', open:false}, {mode:'quiz', closed:true}, '✅ 정답을 공개하고 답 입력을 마감했습니다');
   }
   if(act==='transit') return adminDo(t, 'setMode', {mode:'transit', open:true}, {mode:'transit', closed:false}, '✅ 스크린에 준비영상을 띄웠습니다');
   if(act==='result')  return adminDo(t, 'setMode', {mode:'result', open:true}, {mode:'result', closed:false}, '✅ 최종 결과 화면을 띄웠습니다');
+  if(act==='songMain') return adminDo(t, 'setMode', {mode:'songmain', open:false}, {mode:'songmain', closed:true}, '✅ 스크린에 노래자랑 메인화면을 띄웠습니다');
+  if(act==='quizMain') return adminDo(t, 'setMode', {mode:'quizmain', open:false}, {mode:'quizmain', closed:true}, '✅ 스크린에 퀴즈 메인화면을 띄웠습니다');
   if(act==='idle')    return adminDo(t, 'setMode', {mode:'idle', open:false}, {mode:'idle', closed:true}, '✅ 대기 화면으로 바꿨습니다');
   if(act==='hlClear') return adminDo(t, 'highlight', {team:''}, {highlightTeam:''}, '✅ 강조를 해제했습니다');
   if(act==='saveTeams'){
@@ -638,7 +650,7 @@ function adminTeamEditor(teams){
 
 /* ---------- 스크린 (B화면) ----------
    ?screen=auto  : 관리자가 누르는 대로 투표·퀴즈·준비영상·결과 화면이 저절로 바뀐다 (권장).
-   ?screen=vote|quiz|result|transit : 그 화면만 고정해서 보여 준다 (기존 주소 유지).
+   ?screen=vote|quiz|result|transit|songmain|quizmain : 그 화면만 고정해서 보여 준다 (기존 주소 유지).
    2초마다 상태를 받아, 화면 종류가 바뀔 때만 뼈대를 새로 만들고 나머지는 숫자·글자만 바꾼다. */
 const SCREEN_POLL_MS = 2000;
 const S = { kind:'', key:'', busy:false, lastOk:0 };
@@ -649,6 +661,8 @@ function screenKindFor(st, fixed){
   if(m==='quiz') return 'quiz';
   if(m==='transit') return 'transit';
   if(m==='result') return 'result';
+  if(m==='songmain') return 'songmain';
+  if(m==='quizmain') return 'quizmain';
   return 'idle';
 }
 async function screenTick(fixed){
@@ -692,6 +706,17 @@ function screenBuild(kind, st){
       <div class="s-fast" id="sFast" hidden><small>⚡ 빠른 제출 테이블 TOP 5</small><b id="sFastList"></b></div>
       <div class="s-answer" id="sAnswer" hidden></div>`
       : `<h1 class="s-title">❓ 퀴즈</h1><p class="s-sub">곧 문제가 나갑니다</p>`;
+  } else if(kind==='songmain'){
+    inner = `<p class="s-sub">2026 송년의 밤</p>
+      <h1 class="s-title">🎤 노래자랑</h1>
+      <div class="s-stage" id="sStage" hidden><small>지금 무대</small><b id="sStageName"></b><span id="sStageSong"></span></div>
+      <div class="s-lineup">${teams.map((t,i)=>`<div class="s-li"><span class="no">${i+1}</span><span class="nm">${esc(t.name)}</span><span class="sg">${esc(t.song||'')}</span></div>`).join('')}</div>
+      <p class="s-sub">공연이 끝나면 테이블 폰으로 투표해 주세요</p>`;
+  } else if(kind==='quizmain'){
+    inner = `<p class="s-sub">2026 송년의 밤</p>
+      <h1 class="s-title big">❓ 도전! 퀴즈</h1>
+      <p class="s-sub">문제가 나오면 테이블 폰으로 답을 제출해 주세요</p>
+      <p class="s-sub">⚡ 정답을 빨리 낸 테이블이 스크린에 소개됩니다</p>`;
   } else if(kind==='transit'){
     inner = `<div class="s-transit">
       <video id="sVideo" src="assets/transit-video.mp4" autoplay muted loop playsinline></video>
@@ -755,7 +780,7 @@ function screenUpdate(kind, st){
   }
 }
 function screen(kind){
-  const valid = ['auto','vote','quiz','result','transit'];
+  const valid = ['auto','vote','quiz','result','transit','songmain','quizmain'];
   const fixed = valid.includes(kind) ? kind : 'auto';
   screenTick(fixed);
   setInterval(()=>screenTick(fixed), SCREEN_POLL_MS);
