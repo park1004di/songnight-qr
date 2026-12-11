@@ -54,7 +54,8 @@ def run(rnd, shots):
         phones[0].click('[data-testid=guest-score-2-9]'); phones[0].wait_for_timeout(6500)
         chk(phones[0].locator('[data-testid=guest-score-2-9].on').count()==1,'폴링 뒤에도 고른 점수 유지')
         for i,ph in enumerate(phones):
-            for t in range(5): ph.click(f'[data-testid=guest-score-{t+1}-{[9,7,8,6,5][(t+i)%5]}]')
+            NT=ph.locator('[data-testid^=guest-score-team-]').count()
+            for t in range(NT): ph.click(f'[data-testid=guest-score-{t+1}-{[9,7,8,6,5,4][(t+i)%6]}]')
             ph.click('[data-testid=guest-score-send]'); ph.click('[data-testid=guest-score-confirm-send]')
             chk(wait_text(ph,'[data-testid=guest-body]','투표 완료'),f'테이블{i+1} 점수 투표 완료')
     else:
@@ -75,7 +76,7 @@ def run(rnd, shots):
     chk(wait_text(scr,'#sVStatTxt','투표중',3000),'스크린 투표중 표시')
     # 중복 투표 (서버 직접)
     import urllib.request, json
-    r=json.load(urllib.request.urlopen(B+('api?action=vote&table=1&scores=1|1|1|1|1&pw=1007' if SCORE else 'api?action=vote&table=1&team=0&pw=1007')))
+    r=json.load(urllib.request.urlopen(B+('api?action=vote&table=1&scores=1|1|1|1|1|1&pw=1007' if SCORE else 'api?action=vote&table=1&team=0&pw=1007')))
     chk(r.get('error')=='already voted','서버 중복투표 거부')
     # 재렌더 없음 확인
     chk(adm.evaluate("window.__rid")==root_id,'관리자 페이지 리로드 없음')
@@ -120,7 +121,7 @@ def run(rnd, shots):
     chk(wait_text(scr,'[data-testid=screen-root]','최종 결과',4000),'스크린 최종 결과')
     chk(wait_text(scr,'#sSub','3개 테이블 참여' if SCORE else '총 3표',4000),'최종 결과에서 참여 수 공개(3)')
     # v12-judge 이후 결과 화면은 심사 합산 순위표(final-row), 옛 서버면 득표 막대(.s-team)
-    chk(scr.locator('[data-testid=final-row]').count()==5 or scr.locator('.s-team .vt').count()==5,'최종 결과 팀별 점수 표시')
+    chk(scr.locator('[data-testid=final-row]').count()==6 or scr.locator('.s-team .vt').count()==6,'최종 결과 팀별 점수 표시(6팀)')
     if shots: scr.screenshot(path=f'{shots}/screen_result.png')
     chk(adm.evaluate("window.__rid")==root_id,'전체 흐름 동안 관리자 리로드 없음')
     b.close()

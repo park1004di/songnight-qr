@@ -453,7 +453,7 @@ function adminMain(pin){
           </div>
           <p class="pane-help j-formula" id="jFormula" data-testid="judge-formula"></p>
           <div class="j-rows" id="jRows" data-testid="judge-rows"></div>
-          <label class="j-prize">부상 문구 <input type="text" id="jPrize" maxlength="60" placeholder="대한항공 왕복 항공권" data-testid="judge-prize"></label>
+          <label class="j-prize">부상 문구 <input type="text" id="jPrize" maxlength="60" placeholder="대상 상금 150만 짯" data-testid="judge-prize"></label>
           <button type="button" class="btn" data-act="judgeSave" data-testid="judge-save">① ⚖ 심사 점수·비율 저장</button>
           <div class="j-msg" id="jMsg" data-testid="judge-msg"></div>
           <div class="j-preview" id="jPreview" data-testid="judge-preview" hidden></div>
@@ -499,6 +499,10 @@ function adminMain(pin){
         <div class="tool">
           <b>팀 이름 · 노래 바꾸기</b>
           <div id="teamEdit"></div>
+          <div class="te-count"><button class="btn ghost" data-act="teamDel" data-testid="act-team-del">− 팀 빼기</button>
+            <b id="teamCount" data-testid="team-count"></b>
+            <button class="btn ghost" data-act="teamAdd" data-testid="act-team-add">+ 팀 추가</button></div>
+          <p class="muted">팀 수를 바꾼 뒤에는 꼭 '팀 정보 저장'을 눌러 주세요. 투표를 받은 뒤에 팀 수를 바꾸면 그 표는 쓸 수 없으니, 행사 전에 정해 두세요.</p>
           <button class="btn ghost" data-act="saveTeams" data-testid="act-save-teams">팀 정보 저장</button>
         </div>
         <div class="tool">
@@ -681,6 +685,8 @@ async function adminClick(e){
   if(act==='quizMain') return adminDo(t, 'setMode', {mode:'quizmain', open:false}, {mode:'quizmain', closed:true}, '✅ 스크린에 퀴즈 메인화면을 띄웠습니다', true);
   if(act==='idle')    return adminDo(t, 'setMode', {mode:'idle', open:false}, {mode:'idle', closed:true}, '✅ 대기 화면으로 바꿨습니다', true);
   if(act==='hlClear') return adminDo(t, 'highlight', {team:''}, {highlightTeam:''}, '✅ 강조를 해제했습니다');
+  if(act==='teamAdd'){ teamEditResize(1); return; }
+  if(act==='teamDel'){ teamEditResize(-1); return; }
   if(act==='saveTeams'){
     const rows = [...document.querySelectorAll('#teamEdit .te-row')];
     const names = rows.map(r=>r.querySelector('[name=n]').value.trim().replace(/\|/g,'/'));
@@ -857,11 +863,34 @@ function adminRender(failed){
   }
 }
 
+/* 팀 수는 관리자에서 늘리고 줄인다(2~12팀). 저장 전까지는 화면 안에서만 바뀐다. */
+const TEAM_MIN = 2, TEAM_MAX = 12;
+function teamRowHtml(t, i){
+  return `<div class="te-row"><span>${i+1}</span>
+    <input name="n" value="${esc(t.name||'')}" placeholder="팀 이름" data-testid="team-edit-name-${i+1}">
+    <input name="s" value="${esc(t.song||'')}" placeholder="노래" data-testid="team-edit-song-${i+1}"></div>`;
+}
+function teamCountLabel(){
+  const box = document.getElementById('teamEdit'), el = document.getElementById('teamCount');
+  if(box && el) el.textContent = box.querySelectorAll('.te-row').length + '팀';
+}
 function adminTeamEditor(teams){
   const box = document.getElementById('teamEdit'); if(!box) return;
-  box.innerHTML = teams.map((t,i)=>`<div class="te-row"><span>${i+1}</span>
-    <input name="n" value="${esc(t.name)}" placeholder="팀 이름" data-testid="team-edit-name-${i+1}">
-    <input name="s" value="${esc(t.song||'')}" placeholder="노래" data-testid="team-edit-song-${i+1}"></div>`).join('');
+  box.innerHTML = teams.map((t,i)=>teamRowHtml(t,i)).join('');
+  teamCountLabel();
+}
+function teamEditResize(delta){
+  const box = document.getElementById('teamEdit'); if(!box) return;
+  const rows = box.querySelectorAll('.te-row'), n = rows.length;
+  if(delta > 0){
+    if(n >= TEAM_MAX){ toast(`팀은 최대 ${TEAM_MAX}팀까지입니다`, true); return; }
+    box.insertAdjacentHTML('beforeend', teamRowHtml({name:'', song:''}, n));
+    box.lastElementChild.querySelector('[name=n]').focus();
+  } else {
+    if(n <= TEAM_MIN){ toast(`팀은 최소 ${TEAM_MIN}팀이 필요합니다`, true); return; }
+    rows[n-1].remove();
+  }
+  teamCountLabel();
 }
 
 /* ---------- 심사위원 점수 (관리자 가왕전 탭) ----------
@@ -1466,7 +1495,7 @@ function winnerHtml(st){
     const v = (st.votes||[]).map(x=>+x||0), max = Math.max(0, ...v), teams = st.teams||[];
     if(max>0) W = teams.map((t,i)=>({team:t.name, song:t.song, total:null, i})).filter((t,i)=>v[i]===max);
   }
-  const prize = st.prize || '대한항공 왕복 항공권';
+  const prize = st.prize || '대상 상금 150만 짯';
   const multi = W.length > 1;
   const people = W.map(x=>{ const nm = splitName(x.team);
     return `<div class="w-one" data-testid="winner-name"><div class="w-name">${esc(nm.main)}</div>${nm.sub ? `<div class="w-team">${esc(nm.sub)}</div>` : ''}

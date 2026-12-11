@@ -139,7 +139,7 @@ function runSuite(file, expectKeys) {
   section('2. 14개 액션');
   r = c({ action: 'version' }); check('version', r.ok === true, r.version);
   r = c({ action: 'getState' });
-  check('getState', r.ok === true && r.teams.length === 5, 'teams=' + (r.teams || []).length);
+  check('getState', r.ok === true && r.teams.length === (SCORE ? 6 : 5), 'teams=' + (r.teams || []).length);
   r = c({ action: 'tableLogin', table: '1', pw: '0000' });
   check('tableLogin (틀린 비밀번호 거부)', r.ok === false, 'error=' + r.error);
   r = c({ action: 'setMode', pin: PIN, mode: 'vote', open: 'true' });

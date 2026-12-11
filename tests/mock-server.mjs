@@ -8,7 +8,7 @@ let S, votes, quiz, questions, pws, J;
 const CR_TITLE='❤️함께해주시는 분들❤️', CR_END='올해 한 해 수고 많으셨습니다. 감사합니다.';
 const CR_DEFAULT=['[2026 미얀마 한인회 송년의 밤]','1. 한인회 서원호 회장 - 대한항공 서울 왕복 티켓 1매','2. 서호그룹 서원호 회장 - 1,000만 짯','3. 수랏간 한식당- 200만짯','4. 지니투어 박찬수 대표 -200만짯','5. 봉제협회 - 300만짯','6. 한인회 김원석 부회장 -200만짯','7. 파도골프 & Gym 강철승 대표 - 마스크 1000장','8. KHM 강인식 회장 -500만짯','9. 한인회 조영철 부회장-100만짯','10. 미얀스타 정동진 회장 - 500만짯','11. JBJ GLOBAL 정분자 회장 - 고급이불 10개(400만짯 상당)','12. 로얄 KTV 최장훈 대표 로얄 노래방 사용권 10만짯 쿠폰 10장','13. 김진란-유진(톱테이 대표): 김치 400인분','14. 다문화 가족 협회-300만짯','15. 리얼스타 이수원 대표','    협찬 200만쨧','16. 그린가멘 이한철 이사','    협찬 100 만짯','17. 파리지엥 박구영 대표 200만짯','18. 요진미얀마 황성택 법인장 100만짯','19. 양곤시니어클럽 200만짯','20. GENIWAVE 법무회계 김천환 100만짯','21. 민주평통 (지회장 전종민) 100만짯','22. 골든메모리 (서동재 대표) 100만짯','23. 코코야자 (서동재 대표) 100만짯','24. 나디아퍼시픽 신길원 대표 500만짯','25. 더테이블 김민석 대표-200만짯','26. 롯데호텔 - 숙박권1매(레이크뷰,2인조식포함)/주말 시푸드뷔페 1매(2인용)/주중 뷔페1매(2인용)','27. 제이랜드 홍석철 대표 - 200만짯','28. 채움 한은희 대표-100만짯','29. 라온 미얀마 강연희 대표-100만짯'].join('\n');
 function seed(){
-  S={mode:'idle_closed',question:'',pin:'1226',revealStep:0,credits:CR_DEFAULT,creditsTitle:CR_TITLE,creditsEnd:CR_END,teams:'김철수(솔로몬 상점가)|박미영(양곤 한인교회 찬양팀)|이동현(플렉스패스 듀오)|최수진(한글학교 엄마합창단)|정대호(해병전우회 김영웅)',songs:'내 사랑 내 고향|하늘을 달리다|아로요|그리움의 약속|아 버지',highlightTeam:''};
+S={mode:'idle_closed',question:'',pin:'1226',revealStep:0,credits:CR_DEFAULT,creditsHeading:CR_HEADING,creditsTitle:CR_TITLE,creditsEnd:CR_END,creditsLoop:false,teams:'김철수(솔로몬 상점가)|박미영(양곤 한인교회 찬양팀)|이동현(플렉스패스 듀오)|최수진(한글학교 엄마합창단)|정대호(해병전우회 김영웅)|한지우(양곤 직장인 밴드)',songs:'내 사랑 내 고향|하늘을 달리다|아로요|그리움의 약속|아 버지|붉은 노을',highlightTeam:''};
   votes=[]; quiz=[]; J={scores:[],vw:50,prize:''};
   questions=[['q1',1,'mc','미얀마의 옛 수도는 양곤 — 현재 수도는 어디인가요?','양곤|만달레이|바간|네피도',3,'네피도 — 현재 미얀마의 수도예요. 한때 수도였던 곳은 양곤입니다.'],['q2',2,'mc','한국의 설날에 먹는 대표 음식은?','떡국|김치찌개|삼계탕|팥죽',0,'떡국'],['q3',3,'dt','미얀마어로 "감사합니다"는?','','체주팅바데','체주팅바데'],['q4',4,'mc','"밍갈라바"의 뜻은?','안녕하세요|감사합니다|죄송합니다|잘자요',0,'안녕하세요'],['q5',5,'dt','대상 상품은?','','항공권','대한항공 왕복 항공권'],['q6',6,'dt','한국과 미얀마의 시차는?','','2시간 30분','2시간 30분'],['q7',7,'mc','송년회 호텔 이름은?','세던나|롯데호텔|챠트리움|인야호텔',1,'롯데호텔']];
 }
@@ -35,7 +35,7 @@ function computeFinal(teams,counts,judge,vw){ const jw=100-vw;
   const rows=teams.map((t,i)=>{const votes=+counts[i]||0; const votePts=max>0?r1(votes/max*vw):0; const j=judge[i]; const judgePts=j===null?0:r1(j/100*jw); return {i,team:t.name,song:t.song||'',votes,votePts,judge:j,judgePts,total:r1(votePts+judgePts),rank:0};});
   rows.forEach(a=>{a.rank=1+rows.filter(b=>b.total>a.total||(b.total===a.total&&b.judgePts>a.judgePts)).length;});
   return rows.sort((a,b)=>a.rank-b.rank||a.i-b.i); }
-const prizeOf=()=>String(J.prize||'').trim()||'대한항공 왕복 항공권';
+const prizeOf=()=>String(J.prize||'').trim()||'대상 상금 150만 짯';
 function agg(n){ const sum=Array(n).fill(0), cnt=Array(n).fill(0); votes.forEach(v=>{ if(!Array.isArray(v.scores))return; for(let i=0;i<n&&i<v.scores.length;i++){ sum[i]+=v.scores[i]; cnt[i]++; } }); return {sum,cnt,avg:sum.map((s,i)=>cnt[i]?r2(s/cnt[i]):0)}; }
 function counts(){ const teams=S.teams.split('|'); if(VOTE_MODE==='v15') return agg(teams.length).avg; return teams.map((_,i)=>votes.filter(v=>String(v.team)===String(i)).length); }
 function scoreParse(raw,n){ let a=raw; if(typeof a==='string'){try{a=JSON.parse(a)}catch(e){a=a.split(/[|,]/)}} if(typeof a==='number')a=[a]; if(!Array.isArray(a)||a.length!==n)return null;
