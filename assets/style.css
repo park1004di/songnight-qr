@@ -133,6 +133,8 @@ body.admin{display:block;padding:0}
 .tool>b{color:var(--gold2);display:block;margin-bottom:6px}
 .tool.danger{border:1px solid rgba(255,120,120,.5)}
 .te-row{display:grid;grid-template-columns:24px 1fr 1fr;gap:6px;align-items:center;margin:6px 0}
+.te-count{display:flex;align-items:center;justify-content:center;gap:10px;margin:8px 0}
+.te-count b{min-width:48px;text-align:center}
 .te-row input{font:inherit;font-size:15px;padding:8px;border-radius:8px;border:1px solid var(--gold);background:rgba(255,255,255,.08);color:#fff;min-width:0}
 .pw-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(90px,1fr));gap:4px;margin-top:8px;font-size:15px}
 .pw-list span b{color:var(--gold2);margin-right:6px}

@@ -161,7 +161,7 @@ function selftest(b) {
   });
   chk('점수 투표 형식(v15: 팀마다 1~10점)', function () {
     const v = mirrorV();
-    const nTeams = String(stateMap().teams || '1팀|2팀|3팀|4팀|5팀').split('|').length;
+    const nTeams = String(stateMap().teams || '1팀|2팀|3팀|4팀|5팀|6팀').split('|').length;
     const keys = Object.keys(v.tables || {});
     const bad = keys.filter(function (t) { return !scoreRowOk(v.tables[t], nTeams); });
     if (bad.length) throw new Error('형식이 다른 표 ' + bad.length + '건(테이블 ' + bad.slice(0, 5).join(',') + ') — 옛 1표 기록이면 초기화해 주세요');
@@ -267,7 +267,7 @@ function initStateProps() {
   if (propGet('SN_STATE')) return;
   propSet('SN_STATE', JSON.stringify({
     mode: 'idle_closed', question: '', pin: DEFAULT_PIN,
-    teams: '1팀|2팀|3팀|4팀|5팀', songs: '||||', highlightTeam: ''
+    teams: '1팀|2팀|3팀|4팀|5팀|6팀', songs: '|||||', highlightTeam: ''
   }));
 }
 function stateMap() { return propJson('SN_STATE', {}); }
@@ -369,8 +369,8 @@ function getState() {
 function buildView() {
   const all = propsAll();
   const m = stateMapFrom(all);
-  const teams = String(m.teams || '1팀|2팀|3팀|4팀|5팀').split('|');
-  const songs = String(m.songs || '||||').split('|');
+  const teams = String(m.teams || '1팀|2팀|3팀|4팀|5팀|6팀').split('|');
+  const songs = String(m.songs || '|||||').split('|');
   const v = mirrorVFrom(all);
   const agg = scoreAgg(v, teams.length);
   const raw = String(m.mode || 'idle_closed');
@@ -445,7 +445,7 @@ function vote(b) {
   const pwv = verifyTablePw(table, String(b.pw || '').trim());
   if (!pwv.ok) return { ok: false, error: pwv.error };
   /* v15: 팀마다 1~10점. 옛 화면이 보내는 팀 번호 하나(team)는 받지 않는다 */
-  const nTeams = String(m.teams || '1팀|2팀|3팀|4팀|5팀').split('|').length;
+  const nTeams = String(m.teams || '1팀|2팀|3팀|4팀|5팀|6팀').split('|').length;
   if (b.scores === undefined || b.scores === null || b.scores === '') {
     return { ok: false, error: b.team !== undefined && b.team !== '' ? 'old format' : 'bad scores' };
   }
@@ -681,8 +681,8 @@ function setTeams(b) {
 function seedDemo(b) {
   ensureInit();
   if (String(b.pin) !== String(getPinValue())) return { ok: false, error: 'auth' };
-  setState('teams', '김철수(솔로몬 상점가)|박미영(양곤 한인교회 찬양팀)|이동현(플렉스패스 듀오)|최수진(한글학교 엄마합창단)|정대호(해병전우회 김영웅)');
-  setState('songs', '내 사랑 내 고향|하늘을 달리다|아로요|그리움의 약속|아 버지');
+  setState('teams', '김철수(솔로몬 상점가)|박미영(양곤 한인교회 찬양팀)|이동현(플렉스패스 듀오)|최수진(한글학교 엄마합창단)|정대호(해병전우회 김영웅)|한지우(양곤 직장인 밴드)');
+  setState('songs', '내 사랑 내 고향|하늘을 달리다|아로요|그리움의 약속|아 버지|붉은 노을');
   const qs = sh('questions');
   if (qs.getLastRow() > 1) qs.clear();
   qs.appendRow(['id', 'idx', 'type', 'text', 'options', 'answer', 'answerText']);
@@ -797,7 +797,7 @@ function highlightTeam(b) {
 }
 
 /* ---------- 심사위원 점수 · 최종 결과 (v12-judge) ---------- */
-const DEFAULT_PRIZE = '대한항공 왕복 항공권';
+const DEFAULT_PRIZE = '대상 상금 150만 짯';
 function r1(x) { return Math.round(x * 10) / 10; }
 function judgeList(m, n) {
   let a = [];
@@ -888,7 +888,7 @@ function setJudgeScores(b) {
   ensureInit();
   if (String(b.pin) !== String(getPinValue())) return { ok: false, error: 'auth' };
   const m = stateMap();
-  const n = String(m.teams || '1팀|2팀|3팀|4팀|5팀').split('|').length;
+  const n = String(m.teams || '1팀|2팀|3팀|4팀|5팀|6팀').split('|').length;
   if (b.scores !== undefined) {
     const p = judgeParse(b.scores, n);
     if (p.error) return { ok: false, error: p.error };
@@ -911,7 +911,7 @@ function getJudge(b) {
 }
 /* 관리자 전용 응답. 미리 계산 순위(preview)는 투표가 열려 있는 동안엔 주지 않는다(득표 비공개 원칙). */
 function judgeInfo(m, saved) {
-  const teams = String(m.teams || '1팀|2팀|3팀|4팀|5팀').split('|');
+  const teams = String(m.teams || '1팀|2팀|3팀|4팀|5팀|6팀').split('|');
   const songs = String(m.songs || '').split('|');
   const vw = judgeWeight(m);
   const scores = judgeList(m, teams.length);

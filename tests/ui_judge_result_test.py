@@ -48,7 +48,7 @@ with sync_playwright() as p:
     adm.on('dialog', on_dialog)
     for pg, n in ((adm, 'admin'), (scr, 'screen'), (gst, 'guest')):
         pg.on('pageerror', lambda e, n=n: errs.append(f'{n} js: ' + str(e)))
-    api('seedDemo', pin='1226')
+    api('seedDemo', pin='1226'); api('setTeams', pin='1226', d=json.dumps({'pin':'1226','teams':'김철수(솔로몬 상점가)|박미영(양곤 한인교회 찬양팀)|이동현(플렉스패스 듀오)|최수진(한글학교 엄마합창단)|정대호(해병전우회 김영웅)','songs':'내 사랑 내 고향|하늘을 달리다|아로요|그리움의 약속|아 버지'}))  # 기본 시드는 6팀, 이 시나리오는 5팀 기준
     teams = [t['name'] for t in api('getState')['teams']]
     adm.goto(B + '?admin=1'); adm.fill('[data-testid=admin-pin]', '1226'); adm.keyboard.press('Enter')
     adm.wait_for_selector('[data-testid=judge-root]')
@@ -156,7 +156,7 @@ with sync_playwright() as p:
     chk(scr.locator('[data-testid=winner-name]').count() == 1, '우승자 1명')
     wt = scr.inner_text('[data-testid=screen-root]')
     chk('박미영' in wt and '하늘을 달리다' in wt and '가왕' in wt, '우승자 이름·노래·가왕')
-    chk('대한항공 왕복 항공권' in scr.inner_text('[data-testid=winner-prize]'), '부상: 대한항공 왕복 항공권')
+    chk('대상 상금 150만 짯' in scr.inner_text('[data-testid=winner-prize]'), '부상: 대상 상금 150만 짯')
     chk('미얀마 한인회 송년회 가왕전' in wt, '행사 제목')
     chk('결과 발표 중' in gst.inner_text('body'), '참석자 폰: 우승자 화면 동안에도 결과 발표 중')
     if SHOTS: scr.wait_for_timeout(1500); scr.screenshot(path=f'{SHOTS}/screen_winner.png')
@@ -169,17 +169,17 @@ with sync_playwright() as p:
     chk('final' not in st and st['mode'] == 'idle', '대기화면에서는 점수 다시 숨김')
 
     # 8) 공동 1위 + 부상 문구 변경
-    api('seedDemo', pin='1226')
+    api('seedDemo', pin='1226'); api('setTeams', pin='1226', d=json.dumps({'pin':'1226','teams':'김철수(솔로몬 상점가)|박미영(양곤 한인교회 찬양팀)|이동현(플렉스패스 듀오)|최수진(한글학교 엄마합창단)|정대호(해병전우회 김영웅)','songs':'내 사랑 내 고향|하늘을 달리다|아로요|그리움의 약속|아 버지'}))  # 기본 시드는 6팀, 이 시나리오는 5팀 기준
     api('setMode', pin='1226', mode='vote', open='true')
     votes([[8, 8, 5, 3, 3], [9, 9, 6, 3, 3]])
     api('setMode', pin='1226', mode='vote', open='false')
-    api('setJudgeScores', pin='1226', d=json.dumps({'pin': '1226', 'scores': [80, 80, 60, '', ''], 'prize': '대한항공 왕복 항공권 2매'}))
+    api('setJudgeScores', pin='1226', d=json.dumps({'pin': '1226', 'scores': [80, 80, 60, '', ''], 'prize': '대상 상금 150만 짯 + 꽃다발'}))
     api('setMode', pin='1226', mode='winner', open='true')
     chk(kind(scr, 'winner'), '공동 1위 우승자 화면')
     scr.wait_for_function("()=>document.querySelectorAll('[data-testid=winner-name]').length===2", timeout=9000)
     wt = scr.inner_text('[data-testid=screen-root]')
     chk('공동 가왕' in wt and '김철수' in wt and '박미영' in wt, '공동 1위 두 명 모두 표시')
-    chk('2매' in scr.inner_text('[data-testid=winner-prize]'), '바꾼 부상 문구 반영')
+    chk('꽃다발' in scr.inner_text('[data-testid=winner-prize]'), '바꾼 부상 문구 반영')
     st = api('getState')
     chk([x['rank'] for x in st['final']][:3] == [1, 1, 3], '공동 1위 다음은 3위')
     api('setMode', pin='1226', mode='result', open='true')

@@ -149,11 +149,11 @@ function section(t) { console.log('\n▶ ' + t); }
 
 /* ---------------- 준비: 투표 진행 상태 + 빈 집계 ---------------- */
 section('준비 — 모드/시드 초기화');
-call('seedDemo', { pin: '1226' });
+call('seedDemo', { pin: '1226' }); call('setTeams', { pin: '1226', teams: '김철수(솔로몬 상점가)|박미영(양곤 한인교회 찬양팀)|이동현(플렉스패스 듀오)|최수진(한글학교 엄마합창단)|정대호(해병전우회 김영웅)', songs: '내 사랑 내 고향|하늘을 달리다|아로요|그리움의 약속|아 버지' });
 const open = call('setMode', { pin: '1226', mode: 'vote', open: 'true' });
 ok('투표 모드 열림', open.ok === true, JSON.stringify(open));
 // 집계 초기화(샘플 잔여 제거)
-call('seedDemo', { pin: '1226' });
+call('seedDemo', { pin: '1226' }); call('setTeams', { pin: '1226', teams: '김철수(솔로몬 상점가)|박미영(양곤 한인교회 찬양팀)|이동현(플렉스패스 듀오)|최수진(한글학교 엄마합창단)|정대호(해병전우회 김영웅)', songs: '내 사랑 내 고향|하늘을 달리다|아로요|그리움의 약속|아 버지' });
 call('setMode', { pin: '1226', mode: 'vote', open: 'true' });
 /* 투표·정답은 표 비밀번호 서버 검증을 거치므로 실제 비밀번호를 싣는다 */
 const PWS = {}; (call('listTablePws', { pin: '1226' }).pws || []).forEach(r => { PWS[String(r[0])] = String(r[1]); });
@@ -207,7 +207,7 @@ ok('빠른정답 순위 40명', (st3.answerOrder || []).length === 40, 'answerOr
 
 /* ---------------- 4) 관리자 동작과 투표가 겹칠 때 ---------------- */
 section('4) 관리자 모드 전환 + 투표 동시 발생');
-call('seedDemo', { pin: '1226' });
+call('seedDemo', { pin: '1226' }); call('setTeams', { pin: '1226', teams: '김철수(솔로몬 상점가)|박미영(양곤 한인교회 찬양팀)|이동현(플렉스패스 듀오)|최수진(한글학교 엄마합창단)|정대호(해병전우회 김영웅)', songs: '내 사랑 내 고향|하늘을 달리다|아로요|그리움의 약속|아 버지' });
 call('setMode', { pin: '1226', mode: 'vote', open: 'true' });
 const mixed = [{ action: 'setMode', params: { pin: '1226', mode: 'vote', open: 'false' } }];
 for (let n = 1; n <= 10; n++) mixed.push({ action: 'vote', params: { table: String(n), scores: SC(n, n % 5), pw: PWS[String(n)] } });
