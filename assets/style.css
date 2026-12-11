@@ -460,3 +460,42 @@ body.admin .qe-btns .btn{margin:0;max-width:none}
 .w-prize small{font-size:3vh;font-weight:800;color:var(--navy);background:var(--gold2);border-radius:999px;padding:.4vh 1.6vw}
 .w-prize b{font-size:5vh;font-weight:900;color:#fff6d6;letter-spacing:.2vh}
 @media (prefers-reduced-motion:reduce){.w-rays,.w-dust i,.w-crown,.w-name,.f-row.first{animation:none}}
+
+/* ===== 가왕전 점수 투표 (테이블 폰, 서버 v15: 팀마다 1~10점) =====
+   360px 폭 폰에서도 1~10 버튼이 한 줄(5개×2줄)로 들어가고, 손가락으로 누르기 쉬운 크기(높이 44px 이상) */
+.sc-lead{line-height:1.6}
+.sc-list{display:flex;flex-direction:column;gap:10px;margin:6px 0 4px;text-align:left}
+.sc-team{border:1.5px solid rgba(212,175,94,.45);border-radius:12px;padding:10px 10px 12px;background:rgba(255,255,255,.05)}
+.sc-team.set{border-color:var(--gold);background:rgba(212,175,94,.12)}
+.sc-h{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+.sc-h .no{font-size:22px;font-weight:900;color:var(--gold2);min-width:28px;text-align:center}
+.sc-h .tx{display:flex;flex-direction:column;flex:1;min-width:0}
+.sc-h .tx b{font-size:17px;line-height:1.3;word-break:keep-all}
+.sc-h .tx small{font-size:13px;color:var(--cream);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sc-v{font-size:20px;font-weight:900;color:rgba(247,239,224,.5);min-width:52px;text-align:right}
+.sc-team.set .sc-v{color:var(--gold2)}
+.sc-row{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+.sc-b{font:inherit;font-size:20px;font-weight:800;min-height:46px;border-radius:10px;border:1.5px solid rgba(212,175,94,.55);
+  background:rgba(255,255,255,.07);color:#fff;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.sc-b.on{background:var(--gold);color:var(--navy);border-color:var(--gold2);box-shadow:0 0 0 2px rgba(232,200,119,.45)}
+.sc-b:disabled{opacity:.6}
+@media (min-width:520px){ .sc-row{grid-template-columns:repeat(10,1fr)} .sc-b{font-size:18px;min-height:44px} }
+.sc-bar{position:sticky;bottom:0;z-index:5;margin:10px -6px 0;padding:8px 6px 6px;
+  background:linear-gradient(180deg,rgba(16,28,58,0),rgba(16,28,58,.96) 30%)}
+.sc-bar .btn{margin-top:6px}
+.sc-prog{display:block;font-size:14px;font-weight:700;color:var(--cream)}
+.sc-prog.ok{color:#9be29b}
+.sc-confirm{margin-top:10px;padding:12px;border:2px solid var(--gold);border-radius:12px;background:rgba(16,28,58,.9);text-align:left}
+.sc-ask{font-size:16px;line-height:1.5;margin-bottom:8px}.sc-ask b{color:#ffd28a}
+.sc-sum{list-style:none;display:flex;flex-direction:column;gap:4px;margin-bottom:6px}
+.sc-sum li{display:flex;justify-content:space-between;gap:8px;font-size:16px;padding:4px 2px;border-bottom:1px solid rgba(212,175,94,.25)}
+.sc-sum li b{color:var(--gold2);white-space:nowrap}
+.sc-act{display:grid;grid-template-columns:1fr 1.4fr;gap:8px}.sc-act .btn{margin-top:4px;padding:14px 8px;font-size:17px}
+
+/* 최종 결과표: 평균 점수 열이 하나 더 있는 v15 */
+.s-final.f-score .f-row{grid-template-columns:10vh minmax(0,1.8fr) minmax(0,.9fr) 15vh 13vh 13vh 14vh}
+.f-row .pt.av{color:var(--gold2)}
+.sc-h .tx em{font-style:normal;font-size:13px;font-weight:600;color:var(--gold2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media (max-width:400px){ .card:has(.sc-list){padding:20px 12px} .card:has(.sc-list) .inner{padding:16px 8px} }
+.f-row .pt.av{white-space:nowrap}
+.s-final.f-score .f-row{grid-template-columns:10vh minmax(0,1.7fr) minmax(0,.8fr) 18vh 13vh 13vh 14vh}

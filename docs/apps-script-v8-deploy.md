@@ -1,7 +1,13 @@
 # Apps Script 백엔드 버전 안내 + 배포 절차
 
-> 2026 송년회 QR 시스템 · 2026-12-09 기준
-> **배포본: `docs/apps-script-backend.js` (파일 딱 하나 — 표기 `v14`)** — `?action=version` 이 `v14` 이면 반영 완료
+> 2026 송년회 QR 시스템 · 2026-12-11 기준
+> **배포본: `docs/apps-script-backend.js` (파일 딱 하나 — 표기 `v15-score`)** — `?action=version` 이 `v15-score` 이면 반영 완료
+> v15-score = v14(현재 운영) + **가왕전 투표를 '테이블당 1팀 1표' → '팀마다 1~10점'으로 변경**
+> 　· vote 는 `scores`(팀 수만큼 1~10 정수, 모든 팀 필수)만 받고, 옛 형식(`team` 하나)은 `old format` 으로 거부. 테이블당 1회·수정 불가는 그대로.
+> 　· 집계: 팀별 평균 = 점수 합 ÷ 낸 테이블 수. 투표점수 = 평균 ÷ 10 × 투표 비율(만점 대비), 심사점수 = 심사 ÷ 100 × 심사 비율. 동점은 심사 높은 팀, 그래도 같으면 공동 순위.
+> 　· 결과 공개(result·winner) 전에는 평균·점수 비공개(낸 테이블 번호만). `getState.voteKind = 'score10'` 으로 새 화면이 서버를 알아본다.
+> 　· selftest 11항목(점수 투표 형식 점검 추가). 초기화(seedDemo)는 votes 시트 머리글을 `timestamp, table, scores` 로 새로 쓴다.
+> 　· ★ 화면(app.js)은 `voteKind` 가 없으면(v14 이하 서버) 예전 1팀 1표 화면을 그대로 띄운다 → 서버·화면 반영 순서가 엇갈려도 투표가 깨지지 않는다.
 > v14 = v13(현재 운영) + **퀴즈 받는 중 정답·해설 비공개**. 기능은 v13과 같고 이 한 가지만 다릅니다.
 > v13 = ① **심사위원 점수 저장·비중(%)·결과 공개·우승자 계산**(setJudgeScores·getJudge)
 > ★ **정답(answer·answerText) 자체는 퀴즈가 마감된 뒤에만 나갑니다.** 받는 중(quiz_open)에 정답이 나가 있으면
@@ -41,10 +47,11 @@
 2. https://script.google.com → 기존 "2026 송년회 QR" 스크립트 열기.
 3. 편집기 기존 코드 **전부 지우고** 복사한 코드 붙여넣기 → 저장(Ctrl+S).
 4. 배포관리 → 새 버전 → 연필 → 버전 "새 버전" → 배포. (배포 대상·URL은 그대로)
-5. 아래 주소로 확인 → `{"ok":true,"version":"v14",...}` 이면 끝.
+5. 아래 주소로 확인 → `{"ok":true,"version":"v15-score",...}` 이면 끝.
    https://script.google.com/macros/s/AKfycbwx_appi5DMa-pJ_s-Zu-lSpWpxsOiYxPaXG1qOsUqRrWn3mr0lAe2098vgJ67CDavHjg/exec?action=version
 
-붙여넣어도 **팀명·노래곡·득표·출제 중 문제·빠른 정답 순위·테이블 비밀번호는 유지**됩니다.
+붙여넣어도 **팀명·노래곡·출제 중 문제·빠른 정답 순위·테이블 비밀번호는 유지**됩니다.
+v15 는 표 형식이 바뀌므로 배포 직후 관리자에서 **초기화(seedDemo)를 한 번** 해 주세요(남은 옛 1표 기록은 평균에서 빠지고 selftest 가 경고합니다).
 문제가 생기면 `docs/apps-script-backend-v7.js` 로 같은 절차로 롤백하면 됩니다.
 
 ## 하루 사용 한도 (공식 표 기준) — 교체 이유
@@ -97,7 +104,7 @@
 ```
 node tools/apps-script-harness.js       # 42/42 (getState 1회당 시트 0 · 속성 0 · 득표수 숨김 · votedTables)
 node tools/test-apps-script-answers.js  # 30/30 (v12 답안: 마감 뒤에만 · ts 순 · 객관식 번호·주관식 글자)
-node tools/test-apps-script-judge.js      # 32/32 (v13 심사 점수·결과 공개·우승자)
+node tools/test-apps-script-judge.js      # 71/71 (v15 점수 투표·평균·심사 합산·결과 공개·우승자·v14 회귀)
 node tools/test-apps-script-noanswer-leak.js # 11/11 (받는 중 정답 answer·answerText 가 안 나감)
 node tools/test-v9-concurrency.js       # 14/14 (동시 쓰기 · 표 비밀번호 · 득표수 숨김)
 node tools/poll-quota-check.js          # 속성/캐시 읽기 한도 산출

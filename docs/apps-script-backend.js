@@ -1,11 +1,20 @@
 // ============================================================
-// 2026 송년회 QR 시스템 백엔드 — 표기 v13
+// 2026 송년회 QR 시스템 백엔드 — 표기 v15
+//   v15 = v14 + 가왕전 투표를 '테이블당 1팀 1표'에서 '팀마다 1~10점'으로 변경
+//     vote 는 scores:[s1..sN] (정수 1~10, 팀 수와 같은 길이, 모든 팀 필수)만 받는다.
+//       옛 형식(team 하나)은 거부(error 'old format') — 옛 화면이 남아 있으면 표가 섞이지 않게.
+//       테이블당 1회(수정 불가) 규칙은 그대로. 미러 tables[table] = [s1..sN], votes 시트 = timestamp, table, "s1|s2|.."
+//     집계: 팀별 평균 = 그 팀 점수 합 ÷ 점수를 낸 테이블 수 (소수 둘째 자리)
+//     최종점수 = 투표점수(평균 ÷ 10 × 투표 비율, 10점 만점 대비) + 심사점수(심사 ÷ 100 × 심사 비율)
+//     getState 는 voteKind:'score10' 를 내려 새 화면이 서버 버전을 알아본다.
+//       결과 공개(result/winner) 전에는 평균·점수 비공개(투표한 테이블 번호만) — 기존 원칙 그대로.
+//   v14: 퀴즈 받는 중(quiz_open)에는 정답(answer·answerText)을 내려주지 않는다.
 //   v13 = v12(답안 공개) + v11-qedit(문제 편집) + 심사위원 점수 합산·우승자 화면
 //   v13 추가: 심사위원 점수 + 투표 합산 최종 결과, 우승자 화면
 //     setJudgeScores (관리자 PIN, 락) — 팀 순서대로 심사 점수(0~100, 빈 칸 허용)·투표 비율(0~100, 심사 비율=100-투표)·부상 문구 저장
 //     getJudge (관리자 PIN) — 저장된 값 + 투표 마감 뒤에만 미리 계산 순위(관리자 화면 전용)
 //     getState 는 mode 가 result / winner 일 때만 final(순위표)·weights·prize 를 내려 준다 (그 전엔 점수 비공개)
-//     최종점수 = 투표점수(득표 ÷ 최다 득표 × 투표 비율) + 심사점수(심사 ÷ 100 × 심사 비율), 100점 만점
+//     (v13 당시) 최종점수 = 투표점수(득표 ÷ 최다 득표 × 투표 비율) + 심사점수 — v15 에서 평균 점수 기준으로 바뀜
 //     동점이면 심사점수 높은 팀 우선, 그래도 같으면 공동 순위. 소수 첫째 자리.
 //   v12: 퀴즈 마감(정답 공개) 뒤에 getState 가 tables별 답안(answers)을 내려준다.
 //     [{table: 3, answer: "양곤", ts: 1765...}] — 현재 출제된 문제의 제출분만, ts 오름차순.
@@ -110,7 +119,7 @@ function versionInfo() {
     deployedAt = props().getProperty('SN_DEPLOYED_AT');
     if (!deployedAt) { deployedAt = String(Date.now()); props().setProperty('SN_DEPLOYED_AT', deployedAt); }
   } catch (x) { }
-  return { ok: true, version: 'v14', deployedAt: deployedAt };
+  return { ok: true, version: 'v15-score', deployedAt: deployedAt };
 }
 function selftest(b) {
   const checks = [];
@@ -142,13 +151,21 @@ function selftest(b) {
     if (!t.length) return '아직 없음 (관리자가 팀을 저장하면 채워집니다)';
     return t.length + '팀';
   });
-  chk('득표 집계 일치(미러 vs 시트)', function () {
+  chk('투표 집계 일치(미러 vs 시트)', function () {
     const v = mirrorV();
     let rows = 0;
     try { rows = sh('votes').getDataRange().getValues().slice(1).length; } catch (e) { throw new Error('votes 읽기 실패'); }
     const n = Object.keys(v.tables || {}).length;
-    if (n !== rows) return '경고: 미러 ' + n + ' 표 vs 시트 ' + rows + '행 (rebuildCounts 로 복구 가능)';
-    return n + '표';
+    if (n !== rows) return '경고: 미러 ' + n + ' 테이블 vs 시트 ' + rows + '행 (rebuildCounts 로 복구 가능)';
+    return n + '개 테이블';
+  });
+  chk('점수 투표 형식(v15: 팀마다 1~10점)', function () {
+    const v = mirrorV();
+    const nTeams = String(stateMap().teams || '1팀|2팀|3팀|4팀|5팀').split('|').length;
+    const keys = Object.keys(v.tables || {});
+    const bad = keys.filter(function (t) { return !scoreRowOk(v.tables[t], nTeams); });
+    if (bad.length) throw new Error('형식이 다른 표 ' + bad.length + '건(테이블 ' + bad.slice(0, 5).join(',') + ') — 옛 1표 기록이면 초기화해 주세요');
+    return keys.length ? (keys.length + '개 테이블 모두 ' + nTeams + '팀 점수') : '아직 없음 · 팀마다 1~10점 받음';
   });
   chk('테이블 비밀번호', function () {
     const m = mirrorPw();
@@ -190,7 +207,7 @@ function selftest(b) {
   const avg = Math.round(samples.reduce(function (x, y) { return x + y; }, 0) / samples.length);
   const bad = checks.filter(function (c) { return !c.ok; });
   return {
-    ok: bad.length === 0, version: 'v14', ts: Date.now(),
+    ok: bad.length === 0, version: 'v15-score', ts: Date.now(),
     passed: checks.length - bad.length, total: checks.length,
     readMsAvg: avg, totalMs: Date.now() - t0,
     mode: String(stateMap().mode || 'idle_closed'),
@@ -263,7 +280,7 @@ function getPinValue() { return stateMap().pin || DEFAULT_PIN; }
 
 /* ---------- 미러(votes / quiz / tablepw) ---------- */
 /* 미러 구조
-     SN_MIRROR_V = { v:'v8', tables:{ '<table>': <team> }, count:<n> }
+     SN_MIRROR_V = { v:'v8', tables:{ '<table>': [s1..sN] }, count:<n> }   // v15: 팀마다 1~10점 (이전엔 팀 번호 하나)
      SN_MIRROR_Q = { v:'v8', qid:'<qid>', items:[ {table, answer, ts} ] }  // 제출순
      SN_MIRROR_PW = { v:'v8', pws:{ '<table>': '<pw>' } }                     // 표 비밀번호 */
 function mirrorV() { return propJson('SN_MIRROR_V', { v: MIRROR_VERSION, tables: {}, count: 0 }); }
@@ -282,7 +299,7 @@ function rebuildMirrorFromSheets() {
     rows.forEach(r => {
       const t = String(r[1]).trim();
       if (!t || v.tables[t] !== undefined) return;
-      v.tables[t] = Number(r[2]);
+      v.tables[t] = scoreCell(r[2]);
     });
     v.count = Object.keys(v.tables).length;
   } catch (x) { /* 시트 없음 */ }
@@ -324,7 +341,7 @@ function ensureInit() {
 }
 function ensureSheets() {
   genTablePws();
-  const v = sh('votes'); if (v.getLastRow() === 0) v.appendRow(['timestamp', 'table', 'team']);
+  const v = sh('votes'); if (v.getLastRow() === 0) v.appendRow(VOTE_HEAD);
   const q = sh('quiz'); if (q.getLastRow() === 0) q.appendRow(['timestamp', 'table', 'qid', 'answer']);
   const qs = sh('questions'); if (qs.getLastRow() === 0) qs.appendRow(['id', 'idx', 'type', 'text', 'options', 'answer', 'answerText']);
 }
@@ -355,11 +372,7 @@ function buildView() {
   const teams = String(m.teams || '1팀|2팀|3팀|4팀|5팀').split('|');
   const songs = String(m.songs || '||||').split('|');
   const v = mirrorVFrom(all);
-  const counts = teams.map(() => 0);
-  Object.keys(v.tables || {}).forEach(t => {
-    const team = Number(v.tables[t]);
-    if (team >= 0 && team < counts.length) counts[team]++;
-  });
+  const agg = scoreAgg(v, teams.length);
   const raw = String(m.mode || 'idle_closed');
   const parts = raw.split('_');
   let q = m.question ? JSON.parse(m.question) : null;
@@ -397,20 +410,21 @@ function buildView() {
       }
     }
   }
-  /* 팀별 득표수는 최종 결과(result) 화면에서만 내려준다 — 투표 중에는 폰·스크린·관리자 누구도 점수를 볼 수 없다.
+  /* 팀별 평균 점수는 최종 결과(result/winner) 화면에서만 내려준다 — 투표 중에는 폰·스크린·관리자 누구도 점수를 볼 수 없다.
      대신 투표를 마친 테이블 번호(votedTables)를 내려 관리자가 미투표 테이블을 확인한다. */
   const showVotes = parts[0] === 'result' || parts[0] === 'winner';
   const votedTables = Object.keys(v.tables || {}).map(Number).filter(n => n > 0).sort((a, b) => a - b);
   const view = {
     ok: true, mode: parts[0] || 'idle', closed: parts[1] !== 'open', question: q,
     teams: teams.map((t, i) => ({ name: t, song: songs[i] || '' })),
-    votes: showVotes ? counts : [], voteCount: Number(v.count || 0), votedTables: votedTables,
+    voteKind: 'score10',   /* v15: 팀마다 1~10점. 화면은 이 값이 없으면(옛 서버) 점수 입력을 열지 않는다 */
+    votes: showVotes ? agg.avg : [], voteCount: Number(v.count || 0), votedTables: votedTables,
     answerOrder: ao, answers: answers, highlightTeam: String(m.highlightTeam || '')
   };
   /* 최종 순위(심사 합산)는 결과 공개(result)·우승자(winner) 화면에서만 — 그 전엔 필드 자체가 없다 */
   if (showVotes) {
     const vw = judgeWeight(m);
-    view.final = computeFinal(view.teams, counts, judgeList(m, teams.length), vw);
+    view.final = computeFinal(view.teams, agg, judgeList(m, teams.length), vw);
     view.weights = { vote: vw, judge: 100 - vw };
     view.prize = judgePrize(m);
   }
@@ -430,6 +444,13 @@ function vote(b) {
   const table = String(b.table).trim();
   const pwv = verifyTablePw(table, String(b.pw || '').trim());
   if (!pwv.ok) return { ok: false, error: pwv.error };
+  /* v15: 팀마다 1~10점. 옛 화면이 보내는 팀 번호 하나(team)는 받지 않는다 */
+  const nTeams = String(m.teams || '1팀|2팀|3팀|4팀|5팀').split('|').length;
+  if (b.scores === undefined || b.scores === null || b.scores === '') {
+    return { ok: false, error: b.team !== undefined && b.team !== '' ? 'old format' : 'bad scores' };
+  }
+  const sc = scoreParse(b.scores, nTeams);
+  if (sc.error) return { ok: false, error: 'bad scores', detail: sc.error };
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
@@ -446,12 +467,12 @@ function vote(b) {
       const dup = rows.some(r => String(r[1] === undefined || r[1] === null ? '' : r[1]).trim() === table);
       if (dup) return { ok: false, error: 'already voted' };
     } catch (x) { /* 시트를 못 읽으면 미러 판정만으로 진행 */ }
-    v.tables[table] = Number(b.team);
+    v.tables[table] = sc.list;
     v.count = Object.keys(v.tables).length;
     v.v = MIRROR_VERSION;
     propSetJson('SN_MIRROR_V', v);
     /* 원본 기록(시트)도 락 안에서 — 다음 요청이 원장을 볼 때 확실히 반영됨 */
-    try { sh('votes').appendRow([new Date(), b.table, b.team]); } catch (x) {}
+    try { sh('votes').appendRow([new Date(), b.table, sc.list.join('|')]); } catch (x) {}
     /* 락 안에서 화면 응답도 즉시 갱신 → 다음 getState 가 이 표를 바로 보여준다 */
     refreshView();
   } finally { lock.releaseLock(); }
@@ -675,7 +696,8 @@ function seedDemo(b) {
     ['q7', 7, 'mc', '한인회 송년회가 열리는 호텔 이름은?', '세던나|롯데호텔|챠트리움|인야호텔', 1, '롯데호텔 양곤 크리스탈볼룸입니다!']
   ];
   demo.forEach(r => qs.appendRow(r));
-  const vs = sh('votes'); if (vs.getLastRow() > 1) vs.deleteRows(2, vs.getLastRow() - 1);
+  /* votes 시트는 머리글까지 새로 쓴다(v14 이전의 'team' 머리글 → 'scores') */
+  const vs = sh('votes'); vs.clear(); vs.appendRow(VOTE_HEAD);
   const qa = sh('quiz'); if (qa.getLastRow() > 1) qa.deleteRows(2, qa.getLastRow() - 1);
   setState('mode', 'idle_closed'); setState('question', ''); setState('highlightTeam', '');
   setState('judge', '[]'); setState('voteWeight', 50); setState('prize', '');
@@ -789,16 +811,61 @@ function judgeWeight(m) {
   return (m.voteWeight === undefined || m.voteWeight === null || m.voteWeight === '' || !Number.isInteger(w) || w < 0 || w > 100) ? 50 : w;
 }
 function judgePrize(m) { const p = String(m.prize || '').trim(); return p || DEFAULT_PRIZE; }
-/* 순위 계산 — 화면에 보이는 소수 첫째 자리 값으로 비교해 "같은 점수인데 순위가 다른" 일이 없게 한다 */
-function computeFinal(teams, counts, judge, vw) {
+/* ---------- 팀별 점수 투표 (v15) ---------- */
+const VOTE_HEAD = ['timestamp', 'table', 'scores'];
+const SCORE_MIN = 1, SCORE_MAX = 10;
+function r2(x) { return Math.round(x * 100) / 100; }
+/* 테이블이 보낸 점수 → {list} 또는 {error}. 배열·JSON 글자·"8|7|9"·"8,7,9" 모두 받는다. */
+function scoreParse(raw, n) {
+  let a = raw;
+  if (typeof a === 'string') { try { a = JSON.parse(a); } catch (x) { a = a.split(/[|,]/); } }
+  if (typeof a === 'number') a = [a];   /* 팀이 1개일 때 "8" */
+  if (!Array.isArray(a)) return { error: '점수 형식이 올바르지 않습니다' };
+  if (a.length !== n) return { error: '팀 수(' + n + ')만큼 점수가 있어야 합니다 (받은 개수 ' + a.length + ')' };
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const s = String(a[i] === null || a[i] === undefined ? '' : a[i]).trim();
+    const x = Number(s);
+    if (s === '' || !Number.isInteger(x) || x < SCORE_MIN || x > SCORE_MAX) return { error: (i + 1) + '번 팀 점수는 1~10 사이 정수여야 합니다' };
+    out.push(x);
+  }
+  return { list: out };
+}
+/* 시트 칸("8|7|9") → 배열. 옛 1표 기록(숫자 하나)은 그대로 숫자로 둔다(집계에서 빠지고 selftest 가 알려 준다). */
+function scoreCell(c) {
+  const s = String(c === null || c === undefined ? '' : c).trim();
+  if (s.indexOf('|') < 0) return Number(s);
+  return s.split('|').map(Number);
+}
+function scoreRowOk(row, n) {
+  return Array.isArray(row) && row.length === n && row.every(x => Number.isInteger(x) && x >= SCORE_MIN && x <= SCORE_MAX);
+}
+/* 팀별 평균 = 점수 합 ÷ 점수를 낸 테이블 수. 팀 수가 바뀌었으면 있는 칸까지만 센다. 형식이 다른 기록은 뺀다. */
+function scoreAgg(v, n) {
+  const sum = [], cnt = [];
+  for (let i = 0; i < n; i++) { sum.push(0); cnt.push(0); }
+  Object.keys((v && v.tables) || {}).forEach(t => {
+    const row = v.tables[t];
+    if (!Array.isArray(row)) return;
+    for (let i = 0; i < n && i < row.length; i++) {
+      const x = Number(row[i]);
+      if (Number.isInteger(x) && x >= SCORE_MIN && x <= SCORE_MAX) { sum[i] += x; cnt[i]++; }
+    }
+  });
+  return { sum: sum, cnt: cnt, avg: sum.map((s, i) => cnt[i] ? r2(s / cnt[i]) : 0) };
+}
+/* 순위 계산 — 화면에 보이는 소수 첫째 자리 값으로 비교해 "같은 점수인데 순위가 다른" 일이 없게 한다
+   투표점수 = 평균(10점 만점) ÷ 10 × 투표 비율. 1위가 자동으로 만점이 되지 않는다(심사 점수와 같은 '만점 대비' 기준).
+   평균은 소수 둘째 자리로 보여 주고, 투표점수도 그 값으로 계산해 화면 숫자끼리 맞게 한다. */
+function computeFinal(teams, agg, judge, vw) {
   const jw = 100 - vw;
-  const max = Math.max(0, ...counts);
   const rows = teams.map((t, i) => {
-    const votes = Number(counts[i] || 0);
-    const votePts = max > 0 ? r1(votes / max * vw) : 0;
+    const voters = Number((agg.cnt || [])[i] || 0);
+    const avg = voters ? Number(agg.avg[i]) : 0;
+    const votePts = voters ? r1(avg * 10 / 100 * vw + 1e-9) : 0;
     const j = judge[i] === null || judge[i] === undefined ? null : Number(judge[i]);
     const judgePts = j === null ? 0 : r1(j / 100 * jw);
-    return { i: i, team: t.name, song: t.song || '', votes: votes, votePts: votePts, judge: j, judgePts: judgePts, total: r1(votePts + judgePts), rank: 0 };
+    return { i: i, team: t.name, song: t.song || '', avg: avg, voters: voters, votePts: votePts, judge: j, judgePts: judgePts, total: r1(votePts + judgePts), rank: 0 };
   });
   rows.forEach(a => { a.rank = 1 + rows.filter(b => b.total > a.total || (b.total === a.total && b.judgePts > a.judgePts)).length; });
   return rows.sort((a, b) => a.rank - b.rank || a.i - b.i);
@@ -850,10 +917,7 @@ function judgeInfo(m, saved) {
   const scores = judgeList(m, teams.length);
   let preview = null;
   if (String(m.mode || '') !== 'vote_open') {
-    const v = mirrorV();
-    const counts = teams.map(() => 0);
-    Object.keys(v.tables || {}).forEach(t => { const k = Number(v.tables[t]); if (k >= 0 && k < counts.length) counts[k]++; });
-    preview = computeFinal(teams.map((t, i) => ({ name: t, song: songs[i] || '' })), counts, scores, vw);
+    preview = computeFinal(teams.map((t, i) => ({ name: t, song: songs[i] || '' })), scoreAgg(mirrorV(), teams.length), scores, vw);
   }
   return { ok: true, saved: !!saved, judge: { scores: scores, weights: { vote: vw, judge: 100 - vw }, prize: judgePrize(m) }, preview: preview };
 }

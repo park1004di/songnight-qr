@@ -165,10 +165,14 @@ function tally(back) {
   return st;
 }
 
+/* v15: 팀마다 1~10점. 테이블 n 은 (n%5)번 팀에 10점, 나머지 팀에 1점을 준다
+   → 팀마다 10점 8개 + 1점 32개 = 평균 2.8, 점수 낸 테이블 40 */
+const SC = (n, top) => [0, 1, 2, 3, 4].map(i => i === top ? 10 : 1).join('|');
+const avgOk = st => (st.votes || []).length === 5 && st.votes.every(x => Math.abs(x - 2.8) < 1e-9) && (st.final || []).every(x => x.voters === 40);
 /* ---------------- 1) 40표 동시 투표(병렬 wave) ---------------- */
 section('1) 40테이블 동시 투표 (wave 스냅샷 재현)');
 const votes = [];
-for (let n = 1; n <= 40; n++) votes.push({ action: 'vote', params: { table: String(n), team: n % 5, pw: PWS[String(n)] } });
+for (let n = 1; n <= 40; n++) votes.push({ action: 'vote', params: { table: String(n), scores: SC(n, n % 5), pw: PWS[String(n)] } });
 const vres = callWave(votes);
 const vok = vres.filter(r => r.ok === true).length;
 const st1v = call('getState', {});
@@ -176,19 +180,19 @@ ok('투표 중 득표수 비공개 + 투표완료 테이블 40곳', (st1v.votes 
 const st1 = tally({ mode: 'vote', open: 'true' });
 const sum = (st1.votes || []).reduce((a, b) => a + b, 0);
 ok('40표 요청 모두 성공 응답', vok === 40, '성공 ' + vok + '/40 · 오답 ' + JSON.stringify(vres.filter(r => r.ok !== true).slice(0, 3)));
-ok('집계 합계 40 (표 유실 없음)', sum === 40, '합계 ' + sum + ' · ' + JSON.stringify(st1.votes));
+ok('팀별 평균 2.8 · 팀마다 40테이블 (표 유실 없음)', avgOk(st1), '평균 ' + JSON.stringify(st1.votes));
 ok('투표 수 40', Number(st1.voteCount) === 40, 'voteCount=' + st1.voteCount);
 
 /* ---------------- 2) 같은 테이블 40표 동시 중복 투표 ---------------- */
 section('2) 이미 투표한 40테이블이 다시 동시 투표');
 const dups = [];
-for (let n = 1; n <= 40; n++) dups.push({ action: 'vote', params: { table: String(n), team: 0, pw: PWS[String(n)] } });
+for (let n = 1; n <= 40; n++) dups.push({ action: 'vote', params: { table: String(n), scores: SC(n, 0), pw: PWS[String(n)] } });
 const dres = callWave(dups);
 const rejected = dres.filter(r => r.ok === false).length;
 const st2 = tally(null);
 const sum2 = (st2.votes || []).reduce((a, b) => a + b, 0);
 ok('중복 40건 전부 거부', rejected === 40, '거부 ' + rejected + '/40 · ' + JSON.stringify(dres.filter(r => r.ok !== false).slice(0, 3)));
-ok('집계 변하지 않음 (중복 유입 없음)', sum2 === 40, '합계 ' + sum2);
+ok('집계 변하지 않음 (중복 유입 없음)', avgOk(st2), '평균 ' + JSON.stringify(st2.votes));
 
 /* ---------------- 3) 정답 동시 제출 ---------------- */
 section('3) 40테이블 동시 정답 제출');
@@ -206,7 +210,7 @@ section('4) 관리자 모드 전환 + 투표 동시 발생');
 call('seedDemo', { pin: '1226' });
 call('setMode', { pin: '1226', mode: 'vote', open: 'true' });
 const mixed = [{ action: 'setMode', params: { pin: '1226', mode: 'vote', open: 'false' } }];
-for (let n = 1; n <= 10; n++) mixed.push({ action: 'vote', params: { table: String(n), team: n % 5, pw: PWS[String(n)] } });
+for (let n = 1; n <= 10; n++) mixed.push({ action: 'vote', params: { table: String(n), scores: SC(n, n % 5), pw: PWS[String(n)] } });
 callWave(mixed);
 const st4 = tally(null);
 ok('마감/투표 동시 발생 후에도 상태가 유효', st4.ok === true && (st4.votes || []).length === 5, JSON.stringify(st4.votes));

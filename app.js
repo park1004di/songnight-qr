@@ -200,12 +200,12 @@ async function guestTick(tableNo){
   if(qid && localStorage.getItem(qKey) && !(st.answerOrder||[]).map(Number).includes(+tableNo) && !fresh(qKey)){ localStorage.removeItem(qKey); }
   const voted = !!localStorage.getItem(vKey);
   const answered = qid && !!localStorage.getItem(qKey);
-  const view = [k, qid, voted?'v':'', answered?'a':''].join('|');
+  const view = [k, qid, voted?'v':'', answered?'a':'', scoreVote(st)?'s':''].join('|');
   if(view === guestView) return;   // 같은 화면이면 손대지 않는다
   guestView = view;
   body.dataset.view = k;
-  if(k==='vote:open' && !voted) return guestVote(body, tableNo, st);
-  if(k==='vote:open' && voted) return guestDone(body, '🗳 투표 완료!', localStorage.getItem(DONE_KEY(tableNo,'vote')) + ' 에 투표하셨습니다');
+  if(k==='vote:open' && !voted) return scoreVote(st) ? guestScore(body, tableNo, st) : guestVote(body, tableNo, st);
+  if(k==='vote:open' && voted) return guestDone(body, '🗳 투표 완료!', scoreVote(st) ? scoreDoneText(localStorage.getItem(DONE_KEY(tableNo,'vote'))) : localStorage.getItem(DONE_KEY(tableNo,'vote')) + ' 에 투표하셨습니다');
   if(k==='vote:closed') return guestDone(body, '⏰ 투표가 마감되었습니다', '결과 발표를 기다려 주세요');
   if(k==='quiz:open' && st.question && !answered) return guestQuiz(body, tableNo, st.question);
   if(k==='quiz:open' && answered) return guestDone(body, '✅ 제출 완료!', '정답 공개를 기다려 주세요');
@@ -220,10 +220,86 @@ function guestDone(body, title, sub){
 }
 function guestFail(r){
   return ({closed:'⏰ 이미 마감되었습니다', 'already voted':'이 테이블은 이미 투표했습니다', already:'이 테이블은 이미 제출했습니다',
+    'bad scores':'모든 팀에 1~10점을 골라 주세요', 'old format':'화면이 새 버전으로 바뀌었습니다. 새로고침한 뒤 다시 보내 주세요',
     'stale question':'문제가 바뀌었습니다. 잠시 후 새 문제가 나옵니다', auth:'테이블 비밀번호가 맞지 않습니다',
     network:'전송하지 못했습니다. 신호를 확인하고 다시 눌러 주세요', timeout:'응답이 늦습니다. 다시 눌러 주세요'})[r.error]
     || '전송하지 못했습니다. 다시 눌러 주세요';
 }
+/* ---------- 가왕전 점수 투표 (서버 v15: 팀마다 1~10점) ----------
+   - 서버가 getState 에 voteKind:'score10' 을 주면 점수 화면, 없으면(옛 서버 v14 이하) 기존 1팀 1표 화면.
+     → 이 화면은 서버를 새 버전으로 바꾸기 전에 올려도 투표가 깨지지 않는다.
+   - 모든 팀에 점수를 줘야 '점수 보내기'가 켜지고, 보내기 전에 한 번 더 확인한다. 보낸 뒤에는 고칠 수 없다(테이블당 1회).
+   - 고르던 점수는 이 탭(sessionStorage)에 잠깐 보관해 화면이 다시 그려져도 남는다. */
+function scoreVote(st){ return !!st && st.voteKind==='score10'; }
+const SCORE_DRAFT = t => 'sn_sdraft_' + t;
+function scoreDoneText(saved){
+  return saved && saved!=='이미 다른 팀' ? saved : '모든 팀에 점수를 보냈습니다';
+}
+function guestScore(body, tableNo, st){
+  const teams = st.teams || [], n = teams.length;
+  const sig = teams.map(t=>t.name).join('|');
+  let sc = new Array(n).fill(null);
+  try{ const d = JSON.parse(sessionStorage.getItem(SCORE_DRAFT(tableNo))||'null'); if(d && d.sig===sig && Array.isArray(d.s) && d.s.length===n) sc = d.s; }catch(e){}
+  const keep = ()=>{ try{ sessionStorage.setItem(SCORE_DRAFT(tableNo), JSON.stringify({sig, s:sc})); }catch(e){} };
+  const btns = i => Array.from({length:10}, (_,k)=>`<button type="button" class="sc-b" data-i="${i}" data-v="${k+1}" data-testid="guest-score-${i+1}-${k+1}">${k+1}</button>`).join('');
+  body.innerHTML = `<p class="sub sc-lead">오늘의 가왕은 누구? <b class="gold">팀마다 1~10점</b>을 매겨 주세요<br><span class="hint">10점이 가장 좋아요 · 모든 팀에 점수를 줘야 보낼 수 있습니다</span></p>
+    <div class="sc-list" id="scList">${teams.map((t,i)=>`<div class="sc-team" data-i="${i}" data-testid="guest-score-team-${i+1}">
+      <div class="sc-h"><span class="no">${i+1}</span><span class="tx">${(nm=>`<b>${esc(nm.main)}</b>${nm.sub ? `<em>${esc(nm.sub)}</em>` : ''}`)(splitName(t.name))}<small>♪ ${esc(t.song||'')}</small></span><span class="sc-v" data-role="v" data-testid="guest-score-value-${i+1}">—</span></div>
+      <div class="sc-row">${btns(i)}</div></div>`).join('')}</div>
+    <div class="sc-bar"><span class="sc-prog" id="scProg" data-testid="guest-score-progress"></span>
+      <button class="btn" id="send" data-testid="guest-score-send" disabled>점수 보내기</button></div>
+    <div class="sc-confirm" id="scConfirm" data-testid="guest-score-confirm" hidden></div>
+    <div class="err" id="err" data-testid="guest-err"></div>`;
+  const send = document.getElementById('send'), prog = document.getElementById('scProg'), conf = document.getElementById('scConfirm');
+  const paint = ()=>{
+    body.querySelectorAll('.sc-team').forEach(el=>{
+      const i = +el.dataset.i, v = sc[i];
+      el.classList.toggle('set', v!==null);
+      el.querySelector('[data-role=v]').textContent = v===null ? '—' : v + '점';
+      el.querySelectorAll('.sc-b').forEach(b=>b.classList.toggle('on', +b.dataset.v===v));
+    });
+    const done = sc.filter(v=>v!==null).length;
+    send.disabled = done < n;
+    prog.textContent = done < n ? `${done} / ${n}팀 점수 완료 · ${n-done}팀 남음` : `${n}팀 모두 점수를 매겼습니다`;
+    prog.classList.toggle('ok', done===n);
+  };
+  body.querySelectorAll('.sc-b').forEach(b=>b.addEventListener('click', ()=>{
+    sc[+b.dataset.i] = +b.dataset.v; keep(); paint();
+    conf.hidden = true; send.hidden = false;
+    document.getElementById('err').textContent = '';
+  }));
+  send.addEventListener('click', ()=>{
+    if(sc.some(v=>v===null)){ document.getElementById('err').textContent = '모든 팀에 점수를 골라 주세요'; return; }
+    conf.innerHTML = `<p class="sc-ask">이대로 보낼까요? <b>보낸 뒤에는 고칠 수 없습니다.</b></p>
+      <ul class="sc-sum">${teams.map((t,i)=>`<li><span>${i+1}. ${esc(splitName(t.name).main)}</span><b>${sc[i]}점</b></li>`).join('')}</ul>
+      <div class="sc-act"><button type="button" class="btn ghost" id="scBack" data-testid="guest-score-back">고치기</button>
+      <button type="button" class="btn" id="scGo" data-testid="guest-score-confirm-send">이대로 보내기</button></div>`;
+    conf.hidden = false; send.hidden = true;
+    conf.scrollIntoView({block:'center', behavior:'smooth'});
+    document.getElementById('scBack').addEventListener('click', ()=>{ conf.hidden = true; send.hidden = false; });
+    document.getElementById('scGo').addEventListener('click', ()=>scoreSubmit(body, tableNo, teams, sc));
+  });
+  paint();
+}
+async function scoreSubmit(body, tableNo, teams, sc){
+  const go = document.getElementById('scGo'), back = document.getElementById('scBack'), err = document.getElementById('err');
+  go.disabled = true; back.disabled = true; go.textContent = '보내는 중…';
+  body.querySelectorAll('.sc-b').forEach(b=>b.disabled = true);
+  const r = await call('vote', {table:tableNo, scores:sc.join('|'), pw:tablePw(tableNo)}, {onRetry:(n,m)=>{ go.textContent = `다시 보내는 중… (${n}/${m})`; }});
+  if(r.ok || r.error==='already voted'){
+    const txt = r.ok ? `${teams.length}팀 모두에 점수를 보냈습니다` : '이미 다른 기기에서 점수를 보낸 테이블입니다';
+    localStorage.setItem(DONE_KEY(tableNo,'vote'), txt);
+    localStorage.setItem(DONE_KEY(tableNo,'vote')+'_at', Date.now());
+    try{ sessionStorage.removeItem(SCORE_DRAFT(tableNo)); }catch(e){}
+    guestView = '';
+    return r.ok ? guestDone(body, '🗳 투표 완료!', txt) : guestDone(body, '🗳 이미 투표한 테이블입니다', '한 테이블당 한 번만 보낼 수 있습니다');
+  }
+  if(r.error==='closed'){ guestView=''; return guestDone(body, '⏰ 투표가 마감되었습니다', '결과 발표를 기다려 주세요'); }
+  if(r.error==='auth'){ localStorage.removeItem(PW_KEY(tableNo)); return tableGate(tableNo, '비밀번호를 다시 입력해 주세요'); }
+  body.querySelectorAll('.sc-b').forEach(b=>b.disabled = false);
+  go.disabled = false; back.disabled = false; go.textContent = '다시 보내기'; err.textContent = guestFail(r);
+}
+/* 옛 서버(v14 이하)용: 테이블당 1팀 1표 */
 function guestVote(body, tableNo, st){
   const teams = st.teams || [];
   let sel = null;
@@ -366,7 +442,7 @@ function adminMain(pin){
           <p class="a-count">투표한 테이블: <b id="aVoteCount" data-testid="vote-count">0</b> / 40</p>
           <p class="a-miss-h">아직 투표하지 않은 테이블 <span id="aMissN" data-testid="vote-missing-count"></span></p>
           <div class="a-miss" id="aMiss" data-testid="vote-missing"></div>
-          <p class="pane-help">득표수는 투표 중에는 보이지 않고, 최종 결과 화면을 띄울 때 스크린에 공개됩니다.</p>
+          <p class="pane-help" id="aVoteHelp">득표수는 투표 중에는 보이지 않고, 최종 결과 화면을 띄울 때 스크린에 공개됩니다.</p>
         </div>
         <div class="a-judge" id="aJudge" data-testid="judge-root">
           <div class="j-head"><b>⚖ 심사위원 점수</b><span class="j-step">투표 마감 뒤 ① 점수 저장 → ② 결과 공개 → ③ 우승자 화면 → ④ 대기화면</span></div>
@@ -672,7 +748,7 @@ function adminRender(failed){
     grid.innerHTML = teams.map((t,i)=>`
       <button type="button" class="t-card" data-team="${i}" data-testid="team-card-${i+1}">
         <span class="no">${i+1}</span><span class="nm"></span><span class="sg"></span>
-        <span class="vt" hidden><b data-role="v">0</b>표</span><span class="on-air">스크린 강조 중</span>
+        <span class="vt" hidden><span data-role="pre"></span><b data-role="v">0</b><span data-role="u">표</span></span><span class="on-air">스크린 강조 중</span>
       </button>`).join('');
     adminTeamEditor(teams);
   }
@@ -680,11 +756,15 @@ function adminRender(failed){
     const c = grid.children[i];
     c.querySelector('.nm').textContent = t.name;
     c.querySelector('.sg').textContent = t.song || '';
-    c.querySelector('[data-role=v]').textContent = votes[i] ?? 0;
+    const sv = scoreVote(st);
+    c.querySelector('[data-role=v]').textContent = sv ? fmt2(votes[i]) : (votes[i] ?? 0);
+    c.querySelector('[data-role=pre]').textContent = sv ? '평균 ★ ' : '';
+    c.querySelector('[data-role=u]').textContent = sv ? '점' : '표';
     c.querySelector('.vt').hidden = !showVotes;
     c.classList.toggle('hl', !!st.highlightTeam && st.highlightTeam===t.name);
   });
   $('aVoteCount').textContent = st.voteCount ?? votes.reduce((a,b)=>a+(+b||0),0);
+  if(scoreVote(st) !== JG.score){ JG.score = scoreVote(st); judgeSetWeights(+document.getElementById('jVw').value||50); judgePreview(); scoreHelp(); }
   judgeRows(teams);
   adminMissing(st);
   const vt = $('voteToggle');
@@ -733,10 +813,18 @@ function adminTeamEditor(teams){
    서버(v13): setJudgeScores 로 팀별 심사 점수(0~100, 빈 칸 허용)·투표 비율·부상 문구를 저장하고,
    getJudge 로 저장된 값과 "미리 계산 순위"(투표 마감 뒤에만, 관리자 화면 전용)를 받는다.
    스크린·폰에는 결과 공개(result)·우승자(winner) 전에는 점수가 절대 나가지 않는다(getState 에 없음). */
-const JG = { data:null, preview:null, dirty:false, sig:'', old:false };
+const JG = { data:null, preview:null, dirty:false, sig:'', old:false, score:false };
 function judgeFormulaText(vw){
   const jw = 100 - vw;
+  if(JG.score) return `최종점수(100점) = 투표점수(그 팀 평균 점수 ÷ 10 × ${vw}) + 심사점수(심사 점수 ÷ 100 × ${jw}). 평균 = 테이블들이 매긴 1~10점의 합 ÷ 점수를 낸 테이블 수. 동점이면 심사점수 높은 팀 우선, 그래도 같으면 공동 순위.`;
   return `최종점수(100점) = 투표점수(그 팀 득표 ÷ 최다 득표 × ${vw}) + 심사점수(심사 점수 ÷ 100 × ${jw}). 동점이면 심사점수 높은 팀 우선, 그래도 같으면 공동 순위.`;
+}
+const fmt2 = x => (Math.round((+x||0)*100)/100).toFixed(2);
+/* 관리자 안내 문구도 투표 방식에 맞춘다 */
+function scoreHelp(){
+  const el = document.getElementById('aVoteHelp'); if(!el) return;
+  el.textContent = JG.score ? '팀별 점수(평균)는 투표 중에는 보이지 않고, 최종 결과 화면을 띄울 때 스크린에 공개됩니다.'
+                            : '득표수는 투표 중에는 보이지 않고, 최종 결과 화면을 띄울 때 스크린에 공개됩니다.';
 }
 function judgeSetWeights(vw, from){
   vw = Math.max(0, Math.min(100, Math.round(+vw||0)));
@@ -787,10 +875,11 @@ function judgePreview(){
   const el = document.getElementById('jPreview'); if(!el) return;
   const P = JG.preview, w = (JG.data && JG.data.weights) || {vote:50, judge:50};
   if(!P || !P.length){ el.hidden = true; el.innerHTML = ''; return; }
+  const sc = P[0].avg !== undefined;   // v15 서버는 avg(평균)·voters, 옛 서버는 votes(득표)
   el.hidden = false;
   el.innerHTML = `<div class="jp-h">미리 보기 (관리자만 보임 · 스크린에는 결과 공개 때 나갑니다)</div>
-    <table><thead><tr><th>순위</th><th>팀</th><th>득표</th><th>투표(${w.vote}%)</th><th>심사</th><th>심사(${w.judge}%)</th><th>합계</th></tr></thead><tbody>
-    ${P.map(x=>`<tr class="${x.rank===1?'top':''}" data-testid="judge-preview-row"><td>${x.rank}</td><td>${esc(x.team)}</td><td>${x.votes}</td><td>${x.votePts.toFixed(1)}</td><td>${x.judge===null?'—':x.judge}</td><td>${x.judgePts.toFixed(1)}</td><td><b>${x.total.toFixed(1)}</b></td></tr>`).join('')}
+    <table><thead><tr><th>순위</th><th>팀</th><th>${sc ? '평균(10점)' : '득표'}</th><th>투표(${w.vote}%)</th><th>심사</th><th>심사(${w.judge}%)</th><th>합계</th></tr></thead><tbody>
+    ${P.map(x=>`<tr class="${x.rank===1?'top':''}" data-testid="judge-preview-row"><td>${x.rank}</td><td>${esc(x.team)}</td><td>${sc ? (x.voters ? `★ ${fmt2(x.avg)}` : '—') : x.votes}</td><td>${x.votePts.toFixed(1)}</td><td>${x.judge===null?'—':x.judge}</td><td>${x.judgePts.toFixed(1)}</td><td><b>${x.total.toFixed(1)}</b></td></tr>`).join('')}
     </tbody></table>`;
 }
 function judgeOld(r){
@@ -1112,7 +1201,7 @@ function screenBuild(kind, st){
       <h1 class="s-title" id="sVTitle">이제부터 투표를 시작합니다</h1>${ORN}
       <div class="s-vstat" id="sVStat"><i></i><b id="sVStatTxt">투표중</b></div>
       <div class="s-lineup s-vlist${dense}" id="sTeams">${teams.map((t,i)=>`<div class="s-li" data-i="${i}"><span class="no">${i+1}</span><span class="nm">${esc(t.name)}</span><span class="sg">${esc(t.song||'')}</span></div>`).join('')}</div>
-      <p class="s-sub s-foot" id="sSub">각 테이블 폰에서 투표해 주세요</p>`;
+      <p class="s-sub s-foot" id="sSub">${scoreVote(st) ? '각 테이블 폰에서 팀마다 1~10점을 매겨 주세요' : '각 테이블 폰에서 투표해 주세요'}</p>`;
   } else if(kind==='result' && Array.isArray(st.final) && st.final.length){
     inner = finalHtml(st);
   } else if(kind==='winner'){
@@ -1180,7 +1269,7 @@ function screenUpdate(kind, st){
     document.getElementById('sVStat').classList.toggle('closed', !open);
     document.getElementById('sVTitle').textContent = open ? '이제부터 투표를 시작합니다' : '투표가 마감되었습니다';
     document.getElementById('sVStatTxt').textContent = open ? '투표중' : '투표 마감 · 집계 중';
-    document.getElementById('sSub').textContent = open ? '각 테이블 폰에서 투표해 주세요' : '잠시 후 결과를 발표합니다';
+    document.getElementById('sSub').textContent = open ? (scoreVote(st) ? '각 테이블 폰에서 팀마다 1~10점을 매겨 주세요' : '각 테이블 폰에서 투표해 주세요') : '잠시 후 결과를 발표합니다';
   } else if(kind==='result' && Array.isArray(st.final) && st.final.length){
     /* 심사 합산 순위표는 뼈대를 만들 때 다 그렸다(값이 바뀌면 finalSig 로 다시 만든다) */
   } else if(kind==='result'){
@@ -1272,7 +1361,8 @@ function screenAnswers(q, answers, fast){
     <div class="a-grid">${cards}</div>`;
 }
 /* ---------- 최종 결과(심사 합산) · 우승자 화면 ----------
-   서버가 result / winner 모드에서만 final:[{team,song,votes,votePts,judge,judgePts,total,rank}] 과
+   서버가 result / winner 모드에서만 final:[{team,song,avg,voters,votePts,judge,judgePts,total,rank}] 과
+   (v14 이하 서버는 avg·voters 대신 votes=득표)
    weights:{vote,judge}, prize 를 준다. final 이 없으면(옛 서버) 결과 화면은 기존 득표 막대로 보인다. */
 const fmt1 = x => (Math.round((+x||0)*10)/10).toFixed(1);
 function finalSig(kind, st){
@@ -1282,15 +1372,20 @@ function finalSig(kind, st){
 function finalHtml(st){
   const F = st.final, w = st.weights || {vote:50, judge:50};
   const n = F.length, dense = n > 6 ? (n > 9 ? ' dense2' : ' dense') : '';
+  const sc = F[0] && F[0].avg !== undefined;   // v15: 팀마다 1~10점 평균
+  const tables = sc ? (+st.voteCount || Math.max(0, ...F.map(x=>+x.voters||0))) : 0;
+  const note = sc
+    ? `${tables}개 테이블 참여 · 투표점수 = 평균 점수 ÷ 10 × ${w.vote} · 심사점수 = 심사 점수 ÷ 100 × ${w.judge} · 100점 만점`
+    : `총 ${F.reduce((a,x)=>a+(+x.votes||0),0)}표 · 투표점수 = 득표 ÷ 최다 득표 × ${w.vote} · 심사점수 = 심사 점수 ÷ 100 × ${w.judge} · 100점 만점`;
   return `<p class="s-kicker">${EVENT_KICKER} 가왕전</p>
     <h1 class="s-title">최종 결과</h1>${ORN}
-    <div class="s-final${dense}" data-testid="screen-final">
-      <div class="f-row f-head"><span>순위</span><span class="nm">팀</span><span class="sg">곡</span><span>투표 (${w.vote}%)</span><span>심사 (${w.judge}%)</span><span>합계</span></div>
+    <div class="s-final${dense}${sc ? ' f-score' : ''}" data-testid="screen-final">
+      <div class="f-row f-head"><span>순위</span><span class="nm">팀</span><span class="sg">곡</span>${sc ? '<span>평균 ★</span>' : ''}<span>투표 (${w.vote}%)</span><span>심사 (${w.judge}%)</span><span>합계</span></div>
       ${F.map(x=>`<div class="f-row${x.rank===1 ? ' first' : ''}" data-testid="final-row" data-rank="${x.rank}">
         <span class="rk">${x.rank===1 ? '👑' : ''}${x.rank}<small>위</small></span><span class="nm">${(n=>`${esc(n.main)}${n.sub ? `<small>${esc(n.sub)}</small>` : ''}`)(splitName(x.team))}</span><span class="sg">${esc(x.song||'')}</span>
-        <span class="pt">${fmt1(x.votePts)}</span><span class="pt">${fmt1(x.judgePts)}</span><b class="tot">${fmt1(x.total)}</b></div>`).join('')}
+        ${sc ? `<span class="pt av" data-testid="final-avg">${x.voters ? '★ ' + fmt2(x.avg) : '—'}</span>` : ''}<span class="pt">${fmt1(x.votePts)}</span><span class="pt">${fmt1(x.judgePts)}</span><b class="tot">${fmt1(x.total)}</b></div>`).join('')}
     </div>
-    <p class="s-sub f-note" id="sSub">총 ${F.reduce((a,x)=>a+(+x.votes||0),0)}표 · 투표점수 = 득표 ÷ 최다 득표 × ${w.vote} · 심사점수 = 심사 점수 ÷ 100 × ${w.judge} · 100점 만점</p>`;
+    <p class="s-sub f-note" id="sSub">${note}</p>`;
 }
 function splitName(name){
   const m = String(name||'').match(/^(.*?)\s*[(（]([^)）]*)[)）]\s*$/);

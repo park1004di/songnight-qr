@@ -1,6 +1,9 @@
 // Apps Script v7 동작을 흉내 내는 로컬 모의 서버 (GET 전용, 정적 파일도 제공)
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path';
 const ROOT = process.argv[2]; const PORT = +process.argv[3]||8787; const LAG = +(process.argv[4]||0);
+/* 투표 방식: 기본은 서버 v15(팀마다 1~10점, scores). 다섯 번째 인자 'v14' 면 옛 1팀 1표(team) 흉내.
+   실행 중에도 ?action=__voteMode&q=v14|v15 로 바꿀 수 있다(화면이 옛 서버에서도 깨지지 않는지 확인용). */
+let VOTE_MODE = process.argv[5]==='v14' ? 'v14' : 'v15';
 let S, votes, quiz, questions, pws, J;
 function seed(){
   S={mode:'idle_closed',question:'',pin:'1226',teams:'김철수(솔로몬 상점가)|박미영(양곤 한인교회 찬양팀)|이동현(플렉스패스 듀오)|최수진(한글학교 엄마합창단)|정대호(해병전우회 김영웅)',songs:'내 사랑 내 고향|하늘을 달리다|아로요|그리움의 약속|아 버지',highlightTeam:''};
@@ -18,30 +21,43 @@ function qValidate(it){ if(!it||typeof it!=='object')return{error:'bad item'}; c
   if(type==='mc'){ const o=(Array.isArray(it.options)?it.options:[]).map(x=>qc(x).replace(/\|/g,'/')); if(o.length<2||o.length>6)return{error:'객관식 보기는 2~6개여야 합니다'}; if(o.some(x=>!x))return{error:'빈 보기가 있습니다'};
     const a=Number(it.answer); if(String(it.answer)===''||!Number.isInteger(a)||a<0||a>=o.length)return{error:'정답 보기를 골라 주세요'}; return{row:[String(it.id||''),0,'mc',text,o.join('|'),a,note]}; }
   const ans=qc(it.answer); if(!ans)return{error:'정답을 입력해 주세요'}; return{row:[String(it.id||''),0,'dt',text,'',ans,note||ans]}; }
-/* v12-judge 와 같은 계산 (docs/apps-script-backend.js computeFinal) */
-const r1=x=>Math.round(x*10)/10;
+/* docs/apps-script-backend.js computeFinal 과 같은 계산 (v15: 평균 ÷ 10 × 투표 비율, v14: 득표 ÷ 최다 × 투표 비율) */
+const r1=x=>Math.round(x*10)/10, r2=x=>Math.round(x*100)/100;
 const jList=n=>Array.from({length:n},(_,i)=>{const v=J.scores[i];return v===null||v===undefined||v===''||!isFinite(+v)?null:+v;});
-function computeFinal(teams,counts,judge,vw){ const jw=100-vw, max=Math.max(0,...counts);
+function computeFinal(teams,counts,judge,vw){ const jw=100-vw;
+  if(VOTE_MODE==='v15'){ const ag=agg(teams.length);
+    const rows=teams.map((t,i)=>{const voters=ag.cnt[i], avg=voters?ag.avg[i]:0; const votePts=voters?r1(avg*10/100*vw+1e-9):0; const j=judge[i]; const judgePts=j===null?0:r1(j/100*jw); return {i,team:t.name,song:t.song||'',avg,voters,votePts,judge:j,judgePts,total:r1(votePts+judgePts),rank:0};});
+    rows.forEach(a=>{a.rank=1+rows.filter(b=>b.total>a.total||(b.total===a.total&&b.judgePts>a.judgePts)).length;});
+    return rows.sort((a,b)=>a.rank-b.rank||a.i-b.i); }
+  const max=Math.max(0,...counts);
   const rows=teams.map((t,i)=>{const votes=+counts[i]||0; const votePts=max>0?r1(votes/max*vw):0; const j=judge[i]; const judgePts=j===null?0:r1(j/100*jw); return {i,team:t.name,song:t.song||'',votes,votePts,judge:j,judgePts,total:r1(votePts+judgePts),rank:0};});
   rows.forEach(a=>{a.rank=1+rows.filter(b=>b.total>a.total||(b.total===a.total&&b.judgePts>a.judgePts)).length;});
   return rows.sort((a,b)=>a.rank-b.rank||a.i-b.i); }
 const prizeOf=()=>String(J.prize||'').trim()||'대한항공 왕복 항공권';
-function counts(){ const teams=S.teams.split('|'); return teams.map((_,i)=>votes.filter(v=>String(v.team)===String(i)).length); }
+function agg(n){ const sum=Array(n).fill(0), cnt=Array(n).fill(0); votes.forEach(v=>{ if(!Array.isArray(v.scores))return; for(let i=0;i<n&&i<v.scores.length;i++){ sum[i]+=v.scores[i]; cnt[i]++; } }); return {sum,cnt,avg:sum.map((s,i)=>cnt[i]?r2(s/cnt[i]):0)}; }
+function counts(){ const teams=S.teams.split('|'); if(VOTE_MODE==='v15') return agg(teams.length).avg; return teams.map((_,i)=>votes.filter(v=>String(v.team)===String(i)).length); }
+function scoreParse(raw,n){ let a=raw; if(typeof a==='string'){try{a=JSON.parse(a)}catch(e){a=a.split(/[|,]/)}} if(typeof a==='number')a=[a]; if(!Array.isArray(a)||a.length!==n)return null;
+  const out=[]; for(const x of a){ const s=String(x??'').trim(), v=+s; if(s===''||!Number.isInteger(v)||v<1||v>10)return null; out.push(v); } return out; }
 function teamObjs(){ const teams=S.teams.split('|'),songs=S.songs.split('|'); return teams.map((t,i)=>({name:t,song:songs[i]||''})); }
 function judgeInfo(saved){ const t=teamObjs(); return {ok:true,saved:!!saved,judge:{scores:jList(t.length),weights:{vote:J.vw,judge:100-J.vw},prize:prizeOf()},preview:S.mode==='vote_open'?null:computeFinal(t,counts(),jList(t.length),J.vw)}; }
 function getStateBase(){ const teams=S.teams.split('|'),songs=S.songs.split('|'); const p=S.mode.split('_'); const q=S.question?JSON.parse(S.question):null;
-  return {ok:true,mode:p[0],closed:p[1]!=='open',question:q,teams:teams.map((t,i)=>({name:t,song:songs[i]||''})),votes:p[0]==='result'?teams.map((_,i)=>votes.filter(v=>String(v.team)===String(i)).length):[],voteCount:votes.length,votedTables:votes.map(v=>+v.table).sort((a,b)=>a-b),answerOrder:q?quiz.filter(x=>x.qid===q.id).sort((a,b)=>a.ts-b.ts).map(x=>+x.table):[],answers:(q&&p[0]==='quiz'&&p[1]!=='open')?quiz.filter(x=>x.qid===q.id).sort((a,b)=>a.ts-b.ts).map(x=>({table:+x.table,answer:q.type==='mc'?+x.answer:String(x.answer),ts:x.ts})):[],highlightTeam:S.highlightTeam}; }
-function getState(){ const o=getStateBase(); if(o.mode==='result'||o.mode==='winner'){ o.votes=counts(); o.final=computeFinal(o.teams,o.votes,jList(o.teams.length),J.vw); o.weights={vote:J.vw,judge:100-J.vw}; o.prize=prizeOf(); } return o; }
+  return {ok:true,mode:p[0],closed:p[1]!=='open',question:q,teams:teams.map((t,i)=>({name:t,song:songs[i]||''})),votes:p[0]==='result'?counts():[],voteCount:votes.length,votedTables:votes.map(v=>+v.table).sort((a,b)=>a-b),answerOrder:q?quiz.filter(x=>x.qid===q.id).sort((a,b)=>a.ts-b.ts).map(x=>+x.table):[],answers:(q&&p[0]==='quiz'&&p[1]!=='open')?quiz.filter(x=>x.qid===q.id).sort((a,b)=>a.ts-b.ts).map(x=>({table:+x.table,answer:q.type==='mc'?+x.answer:String(x.answer),ts:x.ts})):[],highlightTeam:S.highlightTeam}; }
+function getState(){ const o=getStateBase(); if(VOTE_MODE==='v15') o.voteKind='score10'; if(o.mode==='result'||o.mode==='winner'){ o.votes=counts(); o.final=computeFinal(o.teams,o.votes,jList(o.teams.length),J.vw); o.weights={vote:J.vw,judge:100-J.vw}; o.prize=prizeOf(); } return o; }
 function act(a,b){
   if(oldServer&&/^(save|delete|move)Question$/.test(a)) return {ok:true,mode:'ready'};
   if(failNext&&a===failNext){ if(--failLeft<=0) failNext=''; return {ok:false,error:'Exception: 테스트용 실패'}; }
   switch(a){
     case 'getState': return getState();
     case '__bulkAnswers': { const q=S.question?JSON.parse(S.question):null; if(!q)return{ok:false}; const arr=JSON.parse(b.list||'[]'); let t=Date.now(); for(const [tb,an] of arr){ if(!quiz.some(x=>String(x.table)===String(tb)&&x.qid===q.id)) quiz.push({table:tb,qid:q.id,answer:an,ts:t++}); } return{ok:true,n:arr.length}; }
-    case 'version': return {ok:true,version:'mock'};
+    case 'version': return {ok:true,version:'mock-'+VOTE_MODE};
     case 'adminLogin': return {ok:auth(b)};
     case 'tableLogin': return {ok:pws[String(b.table)]===String(b.pw)};
-    case 'vote': if(S.mode!=='vote_open')return{ok:false,error:'closed'}; if(votes.some(v=>String(v.table)===String(b.table)))return{ok:false,error:'already voted'}; votes.push({table:b.table,team:b.team,ts:Date.now()}); return{ok:true};
+    case 'vote': { if(S.mode!=='vote_open')return{ok:false,error:'closed'}; if(pws[String(b.table)]!==undefined&&b.pw!==undefined&&String(b.pw)!==pws[String(b.table)])return{ok:false,error:'auth'};
+      let sc=null;
+      if(VOTE_MODE==='v15'){ if(b.scores===undefined||b.scores===''||b.scores===null) return{ok:false,error:b.team!==undefined&&b.team!==''?'old format':'bad scores'}; sc=scoreParse(b.scores,S.teams.split('|').length); if(!sc)return{ok:false,error:'bad scores'}; }
+      if(votes.some(v=>String(v.table)===String(b.table)))return{ok:false,error:'already voted'};
+      votes.push(VOTE_MODE==='v15'?{table:b.table,scores:sc,ts:Date.now()}:{table:b.table,team:b.team,ts:Date.now()}); return{ok:true}; }
+    case '__voteMode': VOTE_MODE=String(b.q)==='v14'?'v14':'v15'; return{ok:true,mode:VOTE_MODE};
     case 'quizAnswer': { if(S.mode!=='quiz_open')return{ok:false,error:'closed'}; const q=S.question?JSON.parse(S.question):null; if(!q||String(b.qid)!==String(q.id))return{ok:false,error:'stale question'}; if(quiz.some(x=>String(x.table)===String(b.table)&&x.qid===b.qid))return{ok:false,error:'already'}; quiz.push({table:b.table,qid:b.qid,answer:b.answer,ts:Date.now()}); return{ok:true}; }
     case 'setMode': if(!auth(b))return{ok:false,error:'auth'}; { const ov=String(b.open).toLowerCase(); S.mode=b.mode+(ov==='true'||ov==='1'?'_open':'_closed'); return{ok:true,mode:S.mode}; }
     case 'askQuestion': { if(!auth(b))return{ok:false,error:'auth'}; const r=questions.find(x=>x[0]===String(b.qid)); if(!r)return{ok:false,error:'no question'}; S.question=JSON.stringify(Q(r)); S.mode='quiz_open'; return{ok:true,question:Q(r)}; }
@@ -56,7 +72,7 @@ function act(a,b){
       if(b.prize!==undefined) J.prize=String(b.prize).replace(/[\r\n\t]+/g,' ').trim().slice(0,60);
       return judgeInfo(true); }
     case 'getJudge': if(!auth(b))return{ok:false,error:'auth'}; return judgeInfo(false);
-    case '__votes': { const arr=JSON.parse(b.list||'[]'); arr.forEach(([tb,tm])=>{ if(!votes.some(v=>String(v.table)===String(tb))) votes.push({table:tb,team:tm,ts:Date.now()}); }); return{ok:true,n:votes.length}; }
+    case '__votes': { const arr=JSON.parse(b.list||'[]'); arr.forEach(([tb,tm])=>{ if(!votes.some(v=>String(v.table)===String(tb))) votes.push(Array.isArray(tm)?{table:tb,scores:tm,ts:Date.now()}:{table:tb,team:tm,ts:Date.now()}); }); return{ok:true,n:votes.length}; }
     case 'saveQuestion': { if(!auth(b))return{ok:false,error:'auth'}; let it=b.item; if(typeof it==='string'){try{it=JSON.parse(it)}catch(e){it=null}}
       const v=qValidate(it); if(v.error)return{ok:false,error:v.error}; const row=v.row;
       const at=row[0]?questions.findIndex(r=>r[0]===row[0]):-1;
@@ -78,6 +94,7 @@ http.createServer((req,res)=>{
     if(req.method!=='GET'){ res.writeHead(200,{'Content-Type':'application/json','Access-Control-Allow-Origin':'*'}); return res.end('{"ok":true,"mode":"ready"}'); }
     const p=Object.fromEntries(u.searchParams); let b={}; if(p.d){try{b=JSON.parse(p.d)}catch(e){}}
     Object.assign(b,{to:p.to,dir:p.dir,list:p.list,table:p.table,team:p.team,qid:p.qid,answer:p.answer,pin:p.pin,mode:p.mode,open:p.open,q:p.q});
+    if(p.scores!==undefined) b.scores=p.scores; if(p.pw!==undefined) b.pw=p.pw;
     const out=JSON.stringify(act(p.action,b)); log.push(p.action);
     return setTimeout(()=>{ res.writeHead(200,{'Content-Type':'application/json','Access-Control-Allow-Origin':'*'}); res.end(out); }, LAG);
   }

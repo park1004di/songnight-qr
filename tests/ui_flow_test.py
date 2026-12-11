@@ -45,16 +45,26 @@ def run(rnd, shots):
     adm.click('[data-testid=act-vote-toggle]')
     chk(wait_text(adm,'[data-testid=admin-mode]','투표 진행'),'관리자 상태줄: 투표 진행')
     chk(wait_text(scr,'[data-testid=screen-root]','이제부터 투표를 시작합니다',4000),'스크린 자동 투표화면')
+    # 서버 v15 는 팀마다 1~10점(점수 화면), 옛 서버는 1팀 1표 화면 — 화면이 고른 쪽으로 진행한다
     for i,ph in enumerate(phones):
-        ph.wait_for_selector('[data-testid=guest-team-1]',timeout=90000)
-    # 선택 유지(폴링에도 지워지지 않음)
-    phones[0].click('[data-testid=guest-team-2]'); phones[0].wait_for_timeout(6500)
-    chk(phones[0].locator('[data-testid=guest-team-2].sel').count()==1,'폴링 뒤에도 선택 유지')
-    for i,ph in enumerate(phones):
-        ph.click(f'[data-testid=guest-team-{i+1 if i else 2}]'); ph.click('[data-testid=guest-vote-send]')
-        chk(wait_text(ph,'[data-testid=guest-body]','투표 완료'),f'테이블{i+1} 투표 완료')
+        ph.wait_for_selector('[data-testid=guest-team-1], [data-testid=guest-score-1-1]',timeout=90000)
+    SCORE = phones[0].locator('[data-testid=guest-score-send]').count()==1
+    print('투표 방식:', '팀마다 1~10점' if SCORE else '1팀 1표')
+    if SCORE:
+        phones[0].click('[data-testid=guest-score-2-9]'); phones[0].wait_for_timeout(6500)
+        chk(phones[0].locator('[data-testid=guest-score-2-9].on').count()==1,'폴링 뒤에도 고른 점수 유지')
+        for i,ph in enumerate(phones):
+            for t in range(5): ph.click(f'[data-testid=guest-score-{t+1}-{[9,7,8,6,5][(t+i)%5]}]')
+            ph.click('[data-testid=guest-score-send]'); ph.click('[data-testid=guest-score-confirm-send]')
+            chk(wait_text(ph,'[data-testid=guest-body]','투표 완료'),f'테이블{i+1} 점수 투표 완료')
+    else:
+        phones[0].click('[data-testid=guest-team-2]'); phones[0].wait_for_timeout(6500)
+        chk(phones[0].locator('[data-testid=guest-team-2].sel').count()==1,'폴링 뒤에도 선택 유지')
+        for i,ph in enumerate(phones):
+            ph.click(f'[data-testid=guest-team-{i+1 if i else 2}]'); ph.click('[data-testid=guest-vote-send]')
+            chk(wait_text(ph,'[data-testid=guest-body]','투표 완료'),f'테이블{i+1} 투표 완료')
     chk(wait_text(adm,'[data-testid=vote-count]','3',5000),'관리자 집계 3표')
-    chk(wait_text(scr,'[data-testid=screen-root]','테이블 폰에서 투표',3000),'스크린 투표 진행 문구')
+    chk(wait_text(scr,'[data-testid=screen-root]','테이블 폰에서 팀마다 1~10점' if SCORE else '테이블 폰에서 투표',3000),'스크린 투표 진행 문구')
     # 득표수 비공개 + 미투표 테이블 표시
     chk(scr.locator('.s-team .vt, .s-team .bar').count()==0,'투표 중 스크린에 득표수·막대 없음')
     chk(adm.locator('.t-card .vt:visible').count()==0,'투표 중 관리자 팀 카드에 득표수 없음')
@@ -65,7 +75,7 @@ def run(rnd, shots):
     chk(wait_text(scr,'#sVStatTxt','투표중',3000),'스크린 투표중 표시')
     # 중복 투표 (서버 직접)
     import urllib.request, json
-    r=json.load(urllib.request.urlopen(B+'api?action=vote&table=1&team=0&pw=1007'))
+    r=json.load(urllib.request.urlopen(B+('api?action=vote&table=1&scores=1|1|1|1|1&pw=1007' if SCORE else 'api?action=vote&table=1&team=0&pw=1007')))
     chk(r.get('error')=='already voted','서버 중복투표 거부')
     # 재렌더 없음 확인
     chk(adm.evaluate("window.__rid")==root_id,'관리자 페이지 리로드 없음')
@@ -108,7 +118,7 @@ def run(rnd, shots):
     chk(wait_text(phones[2],'[data-testid=guest-body]','마감',90000),'폰 투표 마감')
     adm.click('summary'); adm.click('[data-testid=act-result]')
     chk(wait_text(scr,'[data-testid=screen-root]','최종 결과',4000),'스크린 최종 결과')
-    chk(wait_text(scr,'#sSub','총 3표',4000),'최종 결과에서 득표수 공개(총 3표)')
+    chk(wait_text(scr,'#sSub','3개 테이블 참여' if SCORE else '총 3표',4000),'최종 결과에서 참여 수 공개(3)')
     # v12-judge 이후 결과 화면은 심사 합산 순위표(final-row), 옛 서버면 득표 막대(.s-team)
     chk(scr.locator('[data-testid=final-row]').count()==5 or scr.locator('.s-team .vt').count()==5,'최종 결과 팀별 점수 표시')
     if shots: scr.screenshot(path=f'{shots}/screen_result.png')

@@ -105,6 +105,12 @@ function runSuite(file, expectKeys) {
   results.length = 0;
   const env = loadBackend(file);
   const c = p => call(env, p);
+  /* v15(현재 배포본)는 팀마다 1~10점(scores), v7 은 팀 하나(team).
+     같은 시나리오를 돌리기 위해 "team 을 골랐다" = 그 팀 10점·나머지 1점 으로 바꿔 보낸다. */
+  const SCORE = /apps-script-backend\.js$/.test(file);
+  const V = (table, team, pw) => SCORE
+    ? { action: 'vote', table: table, scores: (c({ action: 'getState' }).teams || []).map((_, i) => i === Number(team) ? 10 : 1).join('|'), pw: pw }
+    : { action: 'vote', table: table, team: team, pw: pw };
 
   /* 실제 스프레드시트와 같은 상황을 만든다.
      - tablepw: 인쇄된 표 비밀번호 40개가 이미 있음
@@ -117,7 +123,7 @@ function runSuite(file, expectKeys) {
   section('0. 배포 직후 상태 복원 (미러가 시트에서 자동 복구)');
   let r = c({ action: 'getState' });
   check('기존 투표 3건 유지', r.voteCount === 3, 'voteCount=' + r.voteCount);
-  r = c({ action: 'vote', table: '1', team: '0', pw: PW['1'] });
+  r = c(V('1', '0', PW['1']));
   check('이미 투표한 표는 중복 거부', r.ok === false, 'error=' + r.error);
   r = c({ action: 'tableLogin', table: '1', pw: PW['1'] });
   check('tableLogin (정답 비밀번호)', r.ok === true, 'error=' + r.error);
@@ -153,12 +159,12 @@ function runSuite(file, expectKeys) {
 
   section('3. 투표 · 퀴즈 답 규칙');
   c({ action: 'setMode', pin: PIN, mode: 'vote', open: 'true' });
-  r = c({ action: 'vote', table: '1', team: '0', pw: PW['1'] });
+  r = c(V('1', '0', PW['1']));
   check('vote (표 1개)', r.ok === true, 'error=' + r.error);
-  r = c({ action: 'vote', table: '1', team: '0', pw: PW['1'] });
+  r = c(V('1', '0', PW['1']));
   check('vote 중복 → 거부', r.ok === false, 'error=' + r.error);
   c({ action: 'setMode', pin: PIN, mode: 'vote', open: 'false' });
-  r = c({ action: 'vote', table: '2', team: '0', pw: PW['2'] });
+  r = c(V('2', '0', PW['2']));
   check('마감 후 투표 거부', r.ok === false, 'error=' + r.error);
   c({ action: 'setMode', pin: PIN, mode: 'vote', open: 'true' });
   c({ action: 'askQuestion', pin: PIN, qid: 'q3' });
@@ -171,11 +177,11 @@ function runSuite(file, expectKeys) {
 
   section('3-1. 표 비밀번호 서버 검증 (게이트 우회 방지)');
   c({ action: 'setMode', pin: PIN, mode: 'vote', open: 'true' });
-  r = c({ action: 'vote', table: '3', team: '0', pw: '0000' });
+  r = c(V('3', '0', '0000'));
   check('vote (틀린 표 비밀번호 거부)', r.ok === false, 'error=' + r.error);
-  r = c({ action: 'vote', table: '99', team: '0', pw: '0000' });
+  r = c(V('99', '0', '0000'));
   check('vote (등록되지 않은 표 거부)', r.ok === false, 'error=' + r.error);
-  r = c({ action: 'vote', table: '3', team: '0', pw: PW['3'] });
+  r = c(V('3', '0', PW['3']));
   check('vote (정확한 표 비밀번호 통과)', r.ok === true, 'error=' + r.error);
   c({ action: 'setMode', pin: PIN, mode: 'quiz', open: 'true' });
   c({ action: 'askQuestion', pin: PIN, qid: 'q3' });
@@ -187,7 +193,7 @@ function runSuite(file, expectKeys) {
   c({ action: 'setTeams', pin: PIN, teams: '1팀|2팀|3팀|4팀|5팀', songs: '가요|가요|가요|가요|가요' });
   c({ action: 'setMode', pin: PIN, mode: 'vote', open: 'true' });
   const votes = [];
-  for (let t = 1; t <= 40; t++) votes.push(c({ action: 'vote', table: String(t), team: String((t - 1) % 5), pw: PW[String(t)] }));
+  for (let t = 1; t <= 40; t++) votes.push(c(V(String(t), String((t - 1) % 5), PW[String(t)])));
   const okCount = votes.filter(v => v.ok === true).length;
   check('동시 40표 전부 기록', okCount === 40, okCount + '/40');
   r = c({ action: 'getState' });
@@ -197,9 +203,13 @@ function runSuite(file, expectKeys) {
   c({ action: 'setMode', pin: PIN, mode: 'result', open: 'true' });
   r = c({ action: 'getState' });
   const sum = (r.votes || []).reduce((a, b) => a + b, 0);
-  check('팀별 집계 합계 40', sum === 40, '합계=' + sum + ' 분포=[' + (r.votes || []).join(',') + ']');
+  if (SCORE) {
+    /* 평균: 팀마다 8테이블이 10점, 32테이블이 1점 → (80+32)/40 = 2.8 */
+    check('팀별 평균 40테이블 집계(모두 2.8)', (r.votes || []).length === 5 && r.votes.every(x => Math.abs(x - 2.8) < 1e-9) && (r.final || []).every(x => x.voters === 40),
+      '평균=[' + (r.votes || []).join(',') + ']');
+  } else check('팀별 집계 합계 40', sum === 40, '합계=' + sum + ' 분포=[' + (r.votes || []).join(',') + ']');
   const dups = [];
-  for (let t = 1; t <= 40; t++) dups.push(c({ action: 'vote', table: String(t), team: '0', pw: PW[String(t)] }));
+  for (let t = 1; t <= 40; t++) dups.push(c(V(String(t), '0', PW[String(t)])));
   check('중복 투표 40건 전부 거부', dups.filter(d => d.ok === false).length === 40);
 
   section('5. 읽기 비용 (게스트 폴링이 가장 자주 하는 호출)');
@@ -220,7 +230,7 @@ function runSuite(file, expectKeys) {
   c({ action: 'setTeams', pin: PIN, teams: '1팀|2팀|3팀|4팀|5팀', songs: '가요|가요|가요|가요|가요' });
   c({ action: 'setMode', pin: PIN, mode: 'vote', open: 'true' });
   const pre = c({ action: 'getState' });
-  const vr = c({ action: 'vote', table: '7', team: '2', pw: PW['7'] });
+  const vr = c(V('7', '2', PW['7']));
   check('투표 성공', vr.ok === true, 'error=' + vr.error);
   const post = c({ action: 'getState' });
   check('투표 직후 getState 에 그 표가 바로 보인다',
@@ -228,9 +238,10 @@ function runSuite(file, expectKeys) {
     `voteCount ${pre.voteCount}→${post.voteCount}, votedTables=${JSON.stringify(post.votedTables)}`);
   c({ action: 'setMode', pin: PIN, mode: 'result', open: 'true' });
   const res = c({ action: 'getState' });
-  check('최종 결과에서만 득표수 공개(3번팀 1표)', res.votes[2] === 1, 'votes=' + JSON.stringify(res.votes));
+  if (SCORE) check('최종 결과에서만 평균 공개(3번팀 10점·나머지 1점)', res.votes[2] === 10 && res.votes[0] === 1, 'votes=' + JSON.stringify(res.votes));
+  else check('최종 결과에서만 득표수 공개(3번팀 1표)', res.votes[2] === 1, 'votes=' + JSON.stringify(res.votes));
   c({ action: 'setMode', pin: PIN, mode: 'vote', open: 'true' });
-  const dup = c({ action: 'vote', table: '7', team: '2', pw: PW['7'] });
+  const dup = c(V('7', '2', PW['7']));
   check('캐시 갱신 후에도 중복 투표는 거부', dup.ok === false, 'error=' + dup.error);
   c({ action: 'setMode', pin: PIN, mode: 'vote', open: 'false' });
   check('마감 상태도 캐시에 반영됨', c({ action: 'getState' }).closed === true);
@@ -276,12 +287,12 @@ function runSuite(file, expectKeys) {
 const v7 = runSuite('docs/apps-script-backend-v7.js',
   'answerOrder,closed,highlightTeam,mode,ok,question,teams,voteCount,votes');
 const v8 = runSuite('docs/apps-script-backend.js',
-  'answerOrder,answers,closed,highlightTeam,mode,ok,question,teams,voteCount,votedTables,votes');
+  'answerOrder,answers,closed,highlightTeam,mode,ok,question,teams,voteCount,voteKind,votedTables,votes');
 
 console.log('\n' + '='.repeat(64));
 console.log('비교');
 console.log('='.repeat(64));
 console.log(`  v7: ${v7.total - v7.failed}/${v7.total} 통과 · getState 1회당 시트 읽기 ${v7.readsPerGetState}회 · 속성 읽기 ${v7.propReadsPerGetState}회`);
-console.log(`  v9: ${v8.total - v8.failed}/${v8.total} 통과 · getState 1회당 시트 읽기 ${v8.readsPerGetState}회 · 속성 읽기 ${v8.propReadsPerGetState}회`);
+console.log(`  v15: ${v8.total - v8.failed}/${v8.total} 통과 · getState 1회당 시트 읽기 ${v8.readsPerGetState}회 · 속성 읽기 ${v8.propReadsPerGetState}회`);
 console.log('  실서버 실측(현재 v7 배포본): getState 평균 3.0초 · 최대 4.0초');
 process.exit((v7.failed || v8.failed) ? 1 : 0);

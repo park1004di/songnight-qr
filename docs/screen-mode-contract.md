@@ -32,7 +32,13 @@
 | `result` | — | **최종 결과** — 득표수·심사 합산 순위표(`final`) 공개 | "결과 발표 중" |
 | `winner` | — | **우승자(가왕) 화면** — 1위 이름·곡·부상(`prize`), 공동 1위면 모두 | "결과 발표 중" |
 
-### 심사위원 점수 합산 (서버 v13)
+### 가왕전 점수 투표 (서버 v15-score)
+- 테이블: `vote {table, pw, scores:"s1|s2|..|sN"}` — 팀 수 N 만큼 1~10 정수, 모든 팀 필수. JSON 배열 글자도 받음. 오류: `bad scores`(개수·범위·빈 칸), `old format`(team 하나만 보냄), `already voted`(이미 냄 — 수정 불가), `closed`, `auth`.
+- `getState.voteKind = 'score10'`. 화면은 이 값이 있을 때만 점수 입력 화면을 띄우고, 없으면 예전 1팀 1표 화면.
+- `result`/`winner` 에서 `votes` = 팀별 평균(소수 둘째 자리), `final[i]` = `{i,team,song,avg,voters,votePts,judge,judgePts,total,rank}`. 투표점수 = 평균 ÷ 10 × 투표비율(점수 낸 테이블 0이면 0).
+- 시트 votes: `timestamp, table, scores("8|7|9|6|10")`.
+
+### 심사위원 점수 합산 (서버 v13, v15 에서 투표점수 계산만 바뀜)
 - 관리자: `setJudgeScores {pin, scores:[0~100|'' ×팀수], voteWeight:0~100 정수, prize}` (부분 저장 가능), `getJudge {pin}` → `{judge:{scores,weights:{vote,judge},prize}, preview}` — preview(미리 계산)는 투표가 열려 있지 않을 때만.
 - `getState` 는 `mode` 가 `result`/`winner` 일 때만 `final:[{i,team,song,votes,votePts,judge,judgePts,total,rank}]`, `weights`, `prize` 를 담는다. 그 밖의 모드에선 필드 자체가 없다.
 - 계산: 투표점수 = 득표 ÷ 최다 득표 × 투표비율(표 0이면 0), 심사점수 = 심사 ÷ 100 × (100-투표비율), 합계 100점. 각 값 소수 첫째 자리 반올림. 동점이면 심사점수 높은 팀 우선, 그래도 같으면 공동 순위(다음 순위는 건너뜀). 심사 빈 칸은 0점.

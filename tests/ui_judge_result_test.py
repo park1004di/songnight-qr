@@ -1,4 +1,5 @@
-# 심사위원 점수 → 결과 공개 → 우승자 화면 → 대기화면 (먼저 실행: node tests/mock-server.mjs . 8787 300)
+# 팀별 1~10점 투표(서버 v15) + 심사위원 점수 → 결과 공개 → 우승자 화면 → 대기화면 (먼저 실행: node tests/mock-server.mjs . 8787 300)
+#   실백엔드로도 돌릴 수 있다: node tools/apps-script-backend-server.js . 8792
 #   SN_BASE=http://127.0.0.1:8787/  SN_SHOTS=폴더(있으면 1920x1080 캡처 저장)
 import os, json, urllib.request, urllib.parse
 from playwright.sync_api import sync_playwright
@@ -11,22 +12,25 @@ def chk(cond, msg):
 def api(action, **kw):
     q = urllib.parse.urlencode(dict(action=action, **kw))
     return json.loads(urllib.request.urlopen(B + 'api?' + q, timeout=10).read())
-def votes(pairs):
+def votes(ballots, start=1):
     # 실제 투표 API 로 넣는다(모의 서버·실백엔드 둘 다 동작). 투표가 열려 있어야 한다.
-    for t, team in pairs:
-        r = api('vote', table=t, team=team, d=json.dumps({'table': t, 'team': team, 'pw': str(1000 + t * 7)}))
-        if not r.get('ok'): errs.append(f'vote {t}->{team} 실패: {r}')
+    # ballots: 테이블마다 팀별 점수 목록 [[9,7,..], ...]
+    for k, sc in enumerate(ballots):
+        t = start + k
+        r = api('vote', table=t, scores='|'.join(map(str, sc)), d=json.dumps({'table': t, 'pw': str(1000 + t * 7)}))
+        if not r.get('ok'): errs.append(f'vote {t}->{sc} 실패: {r}')
 def kind(scr, k, t=9000):
     try: scr.wait_for_selector(f'[data-kind={k}]', timeout=t); return True
     except Exception: return False
 
-def expect_final(st, vw, scores, counts):
-    """테스트 쪽에서 따로 계산한 기대 순위 (서버와 같은 공식)"""
+def expect_final(st, vw, scores, ballots):
+    """테스트 쪽에서 따로 계산한 기대 순위 (서버와 같은 공식: 평균 ÷ 10 × 투표 비율)"""
     r1 = lambda x: round(x * 10 + 1e-9) / 10 if x >= 0 else -round(-x * 10) / 10
-    mx = max(counts)
+    n = len(scores)
+    avgs = [round(sum(b[i] for b in ballots) / len(ballots) * 100 + 1e-9) / 100 if ballots else 0 for i in range(n)]
     rows = []
-    for i, c in enumerate(counts):
-        vp = r1(c / mx * vw) if mx > 0 else 0
+    for i, a in enumerate(avgs):
+        vp = r1(a * 10 / 100 * vw) if ballots else 0
         jp = 0 if scores[i] is None else r1(scores[i] / 100 * (100 - vw))
         rows.append(dict(i=i, vp=vp, jp=jp, tot=r1(vp + jp)))
     for a in rows:
@@ -53,16 +57,20 @@ with sync_playwright() as p:
 
     # 0) 공식 설명·기본 비율
     adm.wait_for_selector('[data-testid=judge-score-5]')
-    chk('최다 득표 × 50' in adm.inner_text('[data-testid=judge-formula]'), '관리자 화면에 공식 설명(50:50)')
+    adm.wait_for_function("()=>document.querySelector('[data-testid=judge-formula]').textContent.includes('평균 점수')", timeout=8000)
+    chk('평균 점수 ÷ 10 × 50' in adm.inner_text('[data-testid=judge-formula]'), '관리자 화면에 공식 설명(평균 ÷ 10 × 50)')
     chk(adm.input_value('[data-testid=judge-vote-weight]') == '50' and adm.input_value('[data-testid=judge-judge-weight]') == '50', '기본 비율 50 / 50')
 
     # 1) 투표 열기 → 표 넣기 → 마감
     adm.click('[data-testid=act-vote-toggle]'); kind(scr, 'vote')
-    counts = [6, 4, 2, 0, 1]
-    pairs = []; t = 1
-    for team, c in enumerate(counts):
-        for _ in range(c): pairs.append([t, team]); t += 1
-    votes(pairs)
+    # 4테이블 점수: 평균 = 9, 7.5, 6, 4, 2.5
+    ballots = [[10, 8, 6, 4, 2], [9, 7, 6, 4, 3], [8, 8, 7, 5, 3], [9, 7, 5, 3, 2]]
+    counts = ballots
+    votes(ballots)
+    gst.wait_for_selector('[data-testid=guest-score-send]', timeout=9000)
+    chk(gst.locator('[data-testid^=guest-score-team-]').count() == 5, '테이블 폰: 5팀 점수 입력 화면')
+    st0 = api('getState')
+    chk(st0.get('votes') == [] and 'final' not in st0 and st0.get('voteCount') == 4, '투표 중 평균 비공개 · 낸 테이블 4곳만 표시')
     adm.wait_for_timeout(5600)
     adm.click('[data-testid=act-vote-toggle]')
     adm.wait_for_function("()=>document.querySelector('[data-testid=admin-mode]').dataset.mode==='vote:closed'", timeout=8000)
@@ -106,9 +114,13 @@ with sync_playwright() as p:
     rows = scr.locator('[data-testid=final-row]')
     chk(rows.count() == 5, '스크린 순위표 5줄')
     first = rows.nth(0).inner_text()
-    chk('김철수' in first and '솔로몬 상점가' in first and '85.0' in first and '50.0' in first and '35.0' in first, '1위 줄: 팀·투표 50.0·심사 35.0·합계 85.0')
+    # 팀0: 45 + 35 = 80 / 팀1: 37.5 + 45 = 82.5 → 1위는 팀1(박미영)
+    chk('박미영' in first and '★ 7.50' in first and '37.5' in first and '45.0' in first and '82.5' in first, f'1위 줄: 박미영·평균 ★ 7.50·투표 37.5·심사 45.0·합계 82.5 ({first!r})')
     chk('first' in (rows.nth(0).get_attribute('class') or ''), '1위 강조')
-    chk('78.3' in rows.nth(1).inner_text(), '2위 78.3점(33.3+45.0)')
+    chk('80.0' in rows.nth(1).inner_text() and '★ 9.00' in rows.nth(1).inner_text(), '2위 김철수 80.0점(평균 9.00 → 45.0 + 35.0)')
+    chk('평균 ★' in scr.inner_text('.f-head'), '결과표 머리글에 평균 ★ 열')
+    chk('4개 테이블 참여' in scr.inner_text('#sSub') and '평균 점수 ÷ 10' in scr.inner_text('#sSub'), '결과표 아래 공식(평균 ÷ 10)')
+    chk(adm.locator('[data-testid=judge-preview-row]').nth(0).inner_text().count('★') == 1, '관리자 미리 보기에 평균 ★')
     head = scr.inner_text('.f-head')
     chk('투표 (50%)' in head and '심사 (50%)' in head, '열 머리글에 현재 비율 50/50')
     gst.wait_for_function("()=>document.body.innerText.includes('결과 발표 중')", timeout=9000)
@@ -128,7 +140,8 @@ with sync_playwright() as p:
     got = [(x['i'], x['rank'], x['total']) for x in st['final']]
     want = [(x['i'], x['rank'], x['tot']) for x in exp]
     chk(got == want, f'70:30 순위·합계 {want} (실제 {got})')
-    chk('91.0' in scr.locator('[data-testid=final-row]').nth(0).inner_text(), '70:30 스크린 1위 91.0점')
+    # 70:30 팀0: 63 + 21 = 84 / 팀1: 52.5 + 27 = 79.5
+    chk('84.0' in scr.locator('[data-testid=final-row]').nth(0).inner_text(), '70:30 스크린 1위 84.0점(김철수)')
     # 다시 50:50
     adm.fill('[data-testid=judge-judge-weight]', '50'); adm.dispatch_event('[data-testid=judge-judge-weight]', 'input')
     chk(adm.input_value('[data-testid=judge-vote-weight]') == '50', '심사 50 입력 → 투표 50 자동')
@@ -142,7 +155,7 @@ with sync_playwright() as p:
     scr.wait_for_selector('[data-testid=winner-name]')
     chk(scr.locator('[data-testid=winner-name]').count() == 1, '우승자 1명')
     wt = scr.inner_text('[data-testid=screen-root]')
-    chk('김철수' in wt and '내 사랑 내 고향' in wt and '가왕' in wt, '우승자 이름·노래·가왕')
+    chk('박미영' in wt and '하늘을 달리다' in wt and '가왕' in wt, '우승자 이름·노래·가왕')
     chk('대한항공 왕복 항공권' in scr.inner_text('[data-testid=winner-prize]'), '부상: 대한항공 왕복 항공권')
     chk('미얀마 한인회 송년회 가왕전' in wt, '행사 제목')
     chk('결과 발표 중' in gst.inner_text('body'), '참석자 폰: 우승자 화면 동안에도 결과 발표 중')
@@ -158,7 +171,7 @@ with sync_playwright() as p:
     # 8) 공동 1위 + 부상 문구 변경
     api('seedDemo', pin='1226')
     api('setMode', pin='1226', mode='vote', open='true')
-    votes([[1, 0], [2, 1], [3, 2]])
+    votes([[8, 8, 5, 3, 3], [9, 9, 6, 3, 3]])
     api('setMode', pin='1226', mode='vote', open='false')
     api('setJudgeScores', pin='1226', d=json.dumps({'pin': '1226', 'scores': [80, 80, 60, '', ''], 'prize': '대한항공 왕복 항공권 2매'}))
     api('setMode', pin='1226', mode='winner', open='true')
