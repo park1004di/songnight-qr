@@ -5,8 +5,10 @@ const ROOT = process.argv[2]; const PORT = +process.argv[3]||8787; const LAG = +
    실행 중에도 ?action=__voteMode&q=v14|v15 로 바꿀 수 있다(화면이 옛 서버에서도 깨지지 않는지 확인용). */
 let VOTE_MODE = process.argv[5]==='v14' ? 'v14' : 'v15';
 let S, votes, quiz, questions, pws, J;
+const CR_TITLE='❤️함께해주시는 분들❤️', CR_END='올해 한 해 수고 많으셨습니다. 감사합니다.';
+const CR_DEFAULT=['[2026 미얀마 한인회 송년의 밤]','1. 한인회 서원호 회장 - 대한항공 서울 왕복 티켓 1매','2. 서호그룹 서원호 회장 - 1,000만 짯','3. 수랏간 한식당- 200만짯','4. 지니투어 박찬수 대표 -200만짯','5. 봉제협회 - 300만짯','6. 한인회 김원석 부회장 -200만짯','7. 파도골프 & Gym 강철승 대표 - 마스크 1000장','8. KHM 강인식 회장 -500만짯','9. 한인회 조영철 부회장-100만짯','10. 미얀스타 정동진 회장 - 500만짯','11. JBJ GLOBAL 정분자 회장 - 고급이불 10개(400만짯 상당)','12. 로얄 KTV 최장훈 대표 로얄 노래방 사용권 10만짯 쿠폰 10장','13. 김진란-유진(톱테이 대표): 김치 400인분','14. 다문화 가족 협회-300만짯','15. 리얼스타 이수원 대표','    협찬 200만쨧','16. 그린가멘 이한철 이사','    협찬 100 만짯','17. 파리지엥 박구영 대표 200만짯','18. 요진미얀마 황성택 법인장 100만짯','19. 양곤시니어클럽 200만짯','20. GENIWAVE 법무회계 김천환 100만짯','21. 민주평통 (지회장 전종민) 100만짯','22. 골든메모리 (서동재 대표) 100만짯','23. 코코야자 (서동재 대표) 100만짯','24. 나디아퍼시픽 신길원 대표 500만짯','25. 더테이블 김민석 대표-200만짯','26. 롯데호텔 - 숙박권1매(레이크뷰,2인조식포함)/주말 시푸드뷔페 1매(2인용)/주중 뷔페1매(2인용)','27. 제이랜드 홍석철 대표 - 200만짯','28. 채움 한은희 대표-100만짯','29. 라온 미얀마 강연희 대표-100만짯'].join('\n');
 function seed(){
-  S={mode:'idle_closed',question:'',pin:'1226',teams:'김철수(솔로몬 상점가)|박미영(양곤 한인교회 찬양팀)|이동현(플렉스패스 듀오)|최수진(한글학교 엄마합창단)|정대호(해병전우회 김영웅)',songs:'내 사랑 내 고향|하늘을 달리다|아로요|그리움의 약속|아 버지',highlightTeam:''};
+  S={mode:'idle_closed',question:'',pin:'1226',revealStep:0,credits:CR_DEFAULT,creditsTitle:CR_TITLE,creditsEnd:CR_END,teams:'김철수(솔로몬 상점가)|박미영(양곤 한인교회 찬양팀)|이동현(플렉스패스 듀오)|최수진(한글학교 엄마합창단)|정대호(해병전우회 김영웅)',songs:'내 사랑 내 고향|하늘을 달리다|아로요|그리움의 약속|아 버지',highlightTeam:''};
   votes=[]; quiz=[]; J={scores:[],vw:50,prize:''};
   questions=[['q1',1,'mc','미얀마의 옛 수도는 양곤 — 현재 수도는 어디인가요?','양곤|만달레이|바간|네피도',3,'네피도 — 현재 미얀마의 수도예요. 한때 수도였던 곳은 양곤입니다.'],['q2',2,'mc','한국의 설날에 먹는 대표 음식은?','떡국|김치찌개|삼계탕|팥죽',0,'떡국'],['q3',3,'dt','미얀마어로 "감사합니다"는?','','체주팅바데','체주팅바데'],['q4',4,'mc','"밍갈라바"의 뜻은?','안녕하세요|감사합니다|죄송합니다|잘자요',0,'안녕하세요'],['q5',5,'dt','대상 상품은?','','항공권','대한항공 왕복 항공권'],['q6',6,'dt','한국과 미얀마의 시차는?','','2시간 30분','2시간 30분'],['q7',7,'mc','송년회 호텔 이름은?','세던나|롯데호텔|챠트리움|인야호텔',1,'롯데호텔']];
 }
@@ -39,10 +41,32 @@ function counts(){ const teams=S.teams.split('|'); if(VOTE_MODE==='v15') return 
 function scoreParse(raw,n){ let a=raw; if(typeof a==='string'){try{a=JSON.parse(a)}catch(e){a=a.split(/[|,]/)}} if(typeof a==='number')a=[a]; if(!Array.isArray(a)||a.length!==n)return null;
   const out=[]; for(const x of a){ const s=String(x??'').trim(), v=+s; if(s===''||!Number.isInteger(v)||v<1||v>10)return null; out.push(v); } return out; }
 function teamObjs(){ const teams=S.teams.split('|'),songs=S.songs.split('|'); return teams.map((t,i)=>({name:t,song:songs[i]||''})); }
-function judgeInfo(saved){ const t=teamObjs(); return {ok:true,saved:!!saved,judge:{scores:jList(t.length),weights:{vote:J.vw,judge:100-J.vw},prize:prizeOf()},preview:S.mode==='vote_open'?null:computeFinal(t,counts(),jList(t.length),J.vw)}; }
+function judgeInfo(saved){ const t=teamObjs(); return {ok:true,saved:!!saved,judge:{scores:jList(t.length),weights:{vote:J.vw,judge:100-J.vw},prize:prizeOf()},preview:S.mode==='vote_open'?null:computeFinal(t,counts(),jList(t.length),J.vw),reveal:{step:revealStep(),teams:t.length,remaining:Math.max(0,t.length-revealStep())}}; }
+function revealStep(){ const n=teamObjs().length; const v=Number(S.revealStep); return isFinite(v)?Math.max(0,Math.min(n,Math.floor(v))):0; }
+/* 공개는 3위까지 → 공개 단계 수 = 팀수 − 2 */
+function revealCount(){ return Math.max(1, teamObjs().length-2); }
+/* 공개된 순위만(순위·팀·노래). 점수는 화면 응답에 넣지 않는다. */
+function revealedFinal(){ const all=computeFinal(teamObjs(),counts(),jList(teamObjs().length),J.vw); const order=all.slice(0).reverse(); const shown=order.slice(0,revealStep());
+  return {rows:shown.slice(0).sort((a,b)=>a.rank-b.rank||a.i-b.i).map(r=>({rank:r.rank,team:r.team,song:r.song||''})), last:shown.length?shown[shown.length-1]:null, all}; }
+/* 크레딧 파싱(서버와 같은 규칙) */
+function creditsParse(raw){ const text=String(raw==null?'':raw); const lines=text.split(/\r\n|\r|\n/); let head='',title=''; const items=[];
+  lines.forEach(l0=>{ const line=String(l0||'').replace(/\s+$/,'').trim(); if(!line) return;
+    if(!items.length&&!head&&!title&&/^\[.+\]$/.test(line)){ head=line.replace(/^\[/,'').replace(/\]$/,'').trim(); return; }
+    if(/^\d+\s*[.)]\s*/.test(line)){ items.push({left:line.replace(/^\d+\s*[.)]\s*/,'').trim(),right:''}); return; }
+    if(items.length){ const it=items[items.length-1]; it.left=it.left?(it.left+' '+line).trim():line; return; }
+    if(!title){ title=line; return; }
+    items.push({left:line,right:''}); });
+  const out=items.map(it=>{ const s=(it.left+(it.right?' '+it.right:'')).trim(); const m=s.match(/^(.*?)(?:\s+[-–]\s+|\s*[-–]\s+|\s*[-–](?=\d))(.*)$/);
+    if(m&&m[1].trim()) return {name:m[1].trim(),detail:m[2].trim()}; return {name:s,detail:''}; });
+  return {head,title,items:out}; }
+function creditsOf(){ const p=creditsParse(S.credits); return {head:p.head, title:p.title||S.creditsTitle||CR_TITLE, items:p.items, end:S.creditsEnd||CR_END}; }
 function getStateBase(){ const teams=S.teams.split('|'),songs=S.songs.split('|'); const p=S.mode.split('_'); const q=S.question?JSON.parse(S.question):null;
-  return {ok:true,mode:p[0],closed:p[1]!=='open',question:q,teams:teams.map((t,i)=>({name:t,song:songs[i]||''})),votes:p[0]==='result'?counts():[],voteCount:votes.length,votedTables:votes.map(v=>+v.table).sort((a,b)=>a-b),answerOrder:q?quiz.filter(x=>x.qid===q.id).sort((a,b)=>a.ts-b.ts).map(x=>+x.table):[],answers:(q&&p[0]==='quiz'&&p[1]!=='open')?quiz.filter(x=>x.qid===q.id).sort((a,b)=>a.ts-b.ts).map(x=>({table:+x.table,answer:q.type==='mc'?+x.answer:String(x.answer),ts:x.ts})):[],highlightTeam:S.highlightTeam}; }
-function getState(){ const o=getStateBase(); if(VOTE_MODE==='v15') o.voteKind='score10'; if(o.mode==='result'||o.mode==='winner'){ o.votes=counts(); o.final=computeFinal(o.teams,o.votes,jList(o.teams.length),J.vw); o.weights={vote:J.vw,judge:100-J.vw}; o.prize=prizeOf(); } return o; }
+  return {ok:true,mode:p[0],closed:p[1]!=='open',question:q,teams:teams.map((t,i)=>({name:t,song:songs[i]||''})),votes:[],voteCount:votes.length,votedTables:votes.map(v=>+v.table).sort((a,b)=>a-b),answerOrder:q?quiz.filter(x=>x.qid===q.id).sort((a,b)=>a.ts-b.ts).map(x=>+x.table):[],answers:(q&&p[0]==='quiz'&&p[1]!=='open')?quiz.filter(x=>x.qid===q.id).sort((a,b)=>a.ts-b.ts).map(x=>({table:+x.table,answer:q.type==='mc'?+x.answer:String(x.answer),ts:x.ts})):[],highlightTeam:S.highlightTeam}; }
+function getState(){ const o=getStateBase(); if(VOTE_MODE==='v15') o.voteKind='score10';
+  if(o.mode==='result'||o.mode==='winner'){ const rf=revealedFinal(); const rc=revealCount(), step=Math.min(revealStep(),rc);
+    o.final = o.mode==='winner' ? rf.all.filter(r=>r.rank===1).map(r=>({rank:r.rank,team:r.team,song:r.song||''})) : rf.rows;
+    o.reveal={step:step,teams:teamObjs().length,revealCount:rc,remaining:Math.max(0,rc-step),targetReady:step>=rc,last:rf.last?{rank:rf.last.rank,team:rf.last.team,song:rf.last.song||''}:null}; o.prize=prizeOf(); }
+  if(o.mode==='credits'){ o.credits=creditsOf(); } return o; }
 function act(a,b){
   if(oldServer&&/^(save|delete|move)Question$/.test(a)) return {ok:true,mode:'ready'};
   if(failNext&&a===failNext){ if(--failLeft<=0) failNext=''; return {ok:false,error:'Exception: 테스트용 실패'}; }
@@ -59,7 +83,19 @@ function act(a,b){
       votes.push(VOTE_MODE==='v15'?{table:b.table,scores:sc,ts:Date.now()}:{table:b.table,team:b.team,ts:Date.now()}); return{ok:true}; }
     case '__voteMode': VOTE_MODE=String(b.q)==='v14'?'v14':'v15'; return{ok:true,mode:VOTE_MODE};
     case 'quizAnswer': { if(S.mode!=='quiz_open')return{ok:false,error:'closed'}; const q=S.question?JSON.parse(S.question):null; if(!q||String(b.qid)!==String(q.id))return{ok:false,error:'stale question'}; if(quiz.some(x=>String(x.table)===String(b.table)&&x.qid===b.qid))return{ok:false,error:'already'}; quiz.push({table:b.table,qid:b.qid,answer:b.answer,ts:Date.now()}); return{ok:true}; }
-    case 'setMode': if(!auth(b))return{ok:false,error:'auth'}; { const ov=String(b.open).toLowerCase(); S.mode=b.mode+(ov==='true'||ov==='1'?'_open':'_closed'); return{ok:true,mode:S.mode}; }
+    case 'setMode': if(!auth(b))return{ok:false,error:'auth'}; { const ov=String(b.open).toLowerCase(); S.mode=b.mode+(ov==='true'||ov==='1'?'_open':'_closed');
+      if(b.mode!=='winner') S.revealStep=0; return{ok:true,mode:S.mode,revealStep:S.revealStep}; }
+    case 'revealNext': { if(!auth(b))return{ok:false,error:'auth'}; if(String(S.mode||'').split('_')[0]!=='result')return{ok:false,error:'not result mode'};
+      const n=teamObjs().length, rc=revealCount(), cur=revealStep();
+      if(cur>=rc) return{ok:true,step:cur,total:n,remaining:0,done:true,targetReady:true,last:null};
+      S.revealStep=cur+1; const rf=revealedFinal();
+      return{ok:true,step:S.revealStep,total:n,remaining:Math.max(0,rc-S.revealStep),targetReady:S.revealStep>=rc,last:rf.last?{rank:rf.last.rank,team:rf.last.team,song:rf.last.song||''}:null}; }
+    case 'revealReset': { if(!auth(b))return{ok:false,error:'auth'}; S.revealStep=0; return{ok:true,step:0,total:teamObjs().length,remaining:teamObjs().length}; }
+    case 'setCredits': { if(!auth(b))return{ok:false,error:'auth'}; if(b.credits!==undefined) S.credits=String(b.credits).slice(0,20000);
+      if(b.title!==undefined) S.creditsTitle=String(b.title).replace(/[\r\n\t]+/g,' ').trim().slice(0,80);
+      if(b.end!==undefined) S.creditsEnd=String(b.end).replace(/[\r\n\t]+/g,' ').trim().slice(0,200);
+      const c=creditsOf(); return{ok:true,saved:true,credits:c,count:c.items.length}; }
+    case 'getCredits': { if(!auth(b))return{ok:false,error:'auth'}; return{ok:true,credits:String(S.credits||''),title:String(S.creditsTitle||CR_TITLE),end:String(S.creditsEnd||CR_END),parsed:creditsOf()}; }
     case 'askQuestion': { if(!auth(b))return{ok:false,error:'auth'}; const r=questions.find(x=>x[0]===String(b.qid)); if(!r)return{ok:false,error:'no question'}; S.question=JSON.stringify(Q(r)); S.mode='quiz_open'; return{ok:true,question:Q(r)}; }
     case 'listQuestions': if(!auth(b))return{ok:false,error:'auth'}; return{ok:true,questions:questions.map(Q)};
     case 'listTablePws': if(!auth(b))return{ok:false,error:'auth'}; return{ok:true,pws:Object.entries(pws).map(([n,p])=>[+n,p])};
@@ -70,6 +106,7 @@ function act(a,b){
         const out=[]; for(let i=0;i<n;i++){ const v=a[i]; if(v===null||v===undefined||String(v).trim()===''){out.push(null);continue;} const x=+v; if(!isFinite(x)||x<0||x>100)return{ok:false,error:(i+1)+'번 팀 심사 점수는 0~100 사이 숫자여야 합니다'}; out.push(r1(x)); } J.scores=out; }
       if(b.voteWeight!==undefined&&b.voteWeight!==''){ const w=+b.voteWeight; if(!Number.isInteger(w)||w<0||w>100)return{ok:false,error:'투표 비율은 0~100 사이 정수여야 합니다'}; J.vw=w; }
       if(b.prize!==undefined) J.prize=String(b.prize).replace(/[\r\n\t]+/g,' ').trim().slice(0,60);
+      S.revealStep=0;   /* 점수·비율이 바뀌면 공개 단계 초기화(순위가 바뀔 수 있으므로) */
       return judgeInfo(true); }
     case 'getJudge': if(!auth(b))return{ok:false,error:'auth'}; return judgeInfo(false);
     case '__votes': { const arr=JSON.parse(b.list||'[]'); arr.forEach(([tb,tm])=>{ if(!votes.some(v=>String(v.table)===String(tb))) votes.push(Array.isArray(tm)?{table:tb,scores:tm,ts:Date.now()}:{table:tb,team:tm,ts:Date.now()}); }); return{ok:true,n:votes.length}; }

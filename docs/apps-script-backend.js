@@ -1,6 +1,19 @@
 // ============================================================
-// 2026 송년회 QR 시스템 백엔드 — 표기 v15
-//   v15 = v14 + 가왕전 투표를 '테이블당 1팀 1표'에서 '팀마다 1~10점'으로 변경
+// 2026 송년회 QR 시스템 백엔드 — 표기 v15-reveal
+//   v15-reveal = v15-score + 결과 공개 방식 개편
+//     ★ 점수 비노출: result / winner 모드의 getState 응답에 점수 필드가 아예 없다.
+//       final 항목에는 순위(rank)·팀명(team)·노래(song)만 남고,
+//       투표점수·심사점수·합계(avg·voters·votePts·judge·judgePts·total)와 weights(비율)는 필드째 삭제.
+//       view.votes(팀별 평균)도 결과·우승자 모드에서 항상 빈 배열이다.
+//       → 프런트에서 가리는 것이 아니라 '서버 응답에 없는 것'이 원칙(받는 중 정답 비공개와 같은 방식).
+//     ★ 5등부터 한 순위씩 공개: 서버 상태에 revealStep(0~팀수)이 생긴다.
+//       관리자가 '결과 공개'하면 내부 순위 계산까지만 하고 화면엔 아무것도 안 뜬다(공개 0단계).
+//       '다음 순위 공개'를 누를 때마다 낮은 순위부터(5등→4등→3등→2등→1등) 한 단계씩 공개된다.
+//       화면에는 공개된 순위만 누적 표시되고, 미공개 팀·순위는 응답에도 없다.
+//     ★ 내부 서류는 그대로: 최종 점수는 서버 내부 계산(getJudge 미리보기·exportFinal 스냅숏)과
+//       구글시트 '2026 송년회 노래자랑 점수집계' 의 '최종집계' 탭에 남는다.
+//       스크린·참가자 폰 응답에는 절대 내려가지 않는다.
+//   v15-score = v14 + 가왕전 투표를 '테이블당 1팀 1표'에서 '팀마다 1~10점'으로 변경
 //     vote 는 scores:[s1..sN] (정수 1~10, 팀 수와 같은 길이, 모든 팀 필수)만 받는다.
 //       옛 형식(team 하나)은 거부(error 'old format') — 옛 화면이 남아 있으면 표가 섞이지 않게.
 //       테이블당 1회(수정 불가) 규칙은 그대로. 미러 tables[table] = [s1..sN], votes 시트 = timestamp, table, "s1|s2|.."
@@ -63,6 +76,9 @@
 // ============================================================
 const DEFAULT_PIN = '1226';
 const MIRROR_VERSION = 'v8';
+/* 배포 확인 문자열 — 붙여넣기 후 ?action=version 으로 확인한다.
+   v15-score(팀별 1~10점 채점) 와 구분되도록 'v15-reveal' 로 적는다. */
+const VERSION = 'v15-reveal';
 
 /* ---------- 응답 ---------- */
 function doGet(e) {
@@ -99,6 +115,11 @@ function doGet(e) {
       case 'moveQuestion': return json(withLock(() => moveQuestion(body)));     // 문제 순서 한 칸 이동
       case 'setJudgeScores': return json(withLock(() => setJudgeScores(body))); // 심사 점수·비율·부상 저장
       case 'getJudge': return json(getJudge(body));                              // 관리자 전용 조회·미리 계산
+      case 'revealNext': return json(withLock(() => revealNext(body)));          // 다음 순위 공개(5등→1등 한 단계씩)
+      case 'revealReset': return json(withLock(() => revealReset(body)));        // 공개 처음부터(관리자 전용)
+      case 'exportFinal': return json(withLock(() => exportFinal(body)));        // 결과 스냅숏 저장(관리자 전용·점수 포함 서류)
+      case 'setCredits': return json(withLock(() => setCredits(body)));          // 마무리(엔딩 크레딧) 목록 저장
+      case 'getCredits': return json(getCredits(body));                        // 관리자 전용: 원문·제목·마지막 인사말
       case 'version': return json(versionInfo());   // 배포 확인용 표기
       case 'selftest': return json(selftest(body)); // 배포 직후 1회 점검(데이터 무변경)
       default: return json({ ok: true, mode: 'ready' });
@@ -108,6 +129,21 @@ function doGet(e) {
   }
 }
 function doPost(e) { return doGet(e); }
+
+/* ---------- 점수 키 찾기(자체 점검용) ----------
+   응답 어디에든 점수 필드가 남아 있으면 찾는다. reveal.*(공개 단계 카운트)는 점수가 아니므로 제외. */
+const SCORE_KEYS = ['avg', 'voters', 'votePts', 'judge', 'judgePts', 'total', 'weights'];
+function scoreKeysDeep(o, path, out) {
+  out = out || []; path = path || '';
+  if (o === null || typeof o !== 'object') return out;
+  if (Array.isArray(o)) { o.forEach(function (x, i) { scoreKeysDeep(x, path + '[' + i + ']', out); }); return out; }
+  Object.keys(o).forEach(function (k) {
+    const p = path ? path + '.' + k : k;
+    if (p.indexOf('reveal.') !== 0 && SCORE_KEYS.indexOf(k) >= 0) out.push(p);
+    scoreKeysDeep(o[k], p, out);
+  });
+  return out;
+}
 
 /* ---------- 버전 확인 / 자체 점검 ----------
    대표님이 "붙여넣기 → 새 버전 → 배포" 한 뒤 주소 한 번만 열면
@@ -119,7 +155,7 @@ function versionInfo() {
     deployedAt = props().getProperty('SN_DEPLOYED_AT');
     if (!deployedAt) { deployedAt = String(Date.now()); props().setProperty('SN_DEPLOYED_AT', deployedAt); }
   } catch (x) { }
-  return { ok: true, version: 'v15-score', deployedAt: deployedAt };
+  return { ok: true, version: VERSION, deployedAt: deployedAt };
 }
 function selftest(b) {
   const checks = [];
@@ -191,6 +227,33 @@ function selftest(b) {
     if (!closed && list.length) throw new Error('받는 중에 답안이 내려갔습니다(' + list.length + '건)');
     return closed ? (list.length + '건 공개') : '공개 대기 · 빈 배열';
   });
+  chk('결과 응답에 점수 없음(v15-reveal)', function () {
+    const st = getState();
+    const mode = String(st.mode || '');
+    const bad = scoreKeysDeep(st);
+    const votesEmpty = Array.isArray(st.votes) && st.votes.length === 0;
+    const finKeys = (st.final || []).map(function (x) { return Object.keys(x).sort().join(','); });
+    const finOk = finKeys.every(function (k) { return k === 'rank,song,team'; });
+    if (mode === 'result' || mode === 'winner') {
+      if (bad.length) throw new Error('점수 필드가 응답에 남았습니다: ' + bad.join(', '));
+      if (!votesEmpty) throw new Error('votes(팀별 평균)가 내려갔습니다');
+      if (!finOk) throw new Error('final 항목에 점수 필드가 섞였습니다: ' + finKeys.join(' / '));
+      return '점수 없음 · 공개 ' + (st.reveal ? st.reveal.step : 0) + '/' + (st.reveal ? st.reveal.teams : 0);
+    }
+    return '결과 모드 아님(지금 ' + mode + ') · 점수 필드 ' + (bad.length ? bad.join(',') : '없음');
+  });
+  chk('공개 단계(revealStep) 정상', function () {
+    const st = getState();
+    const m = stateMap();
+    const n = teamCount(m);
+    const step = revealStepOf(m, n);
+    if (step < 0 || step > n) throw new Error('공개 단계가 범위를 벗어났습니다: ' + step);
+    if (st.reveal) {
+      if (st.reveal.step !== step) throw new Error('응답의 공개 단계(' + st.reveal.step + ')가 서버 값(' + step + ')과 다릅니다');
+      if ((st.final || []).length !== step) throw new Error('공개된 순위 수(' + (st.final || []).length + ')가 단계(' + step + ')와 다릅니다');
+    }
+    return step + '/' + n + ' 단계';
+  });
   chk('캐시 왕복', function () {
     cache().put('SN_SELFTEST', '1', 60);
     const v = cache().get('SN_SELFTEST');
@@ -207,7 +270,7 @@ function selftest(b) {
   const avg = Math.round(samples.reduce(function (x, y) { return x + y; }, 0) / samples.length);
   const bad = checks.filter(function (c) { return !c.ok; });
   return {
-    ok: bad.length === 0, version: 'v15-score', ts: Date.now(),
+    ok: bad.length === 0, version: VERSION, ts: Date.now(),
     passed: checks.length - bad.length, total: checks.length,
     readMsAvg: avg, totalMs: Date.now() - t0,
     mode: String(stateMap().mode || 'idle_closed'),
@@ -267,7 +330,8 @@ function initStateProps() {
   if (propGet('SN_STATE')) return;
   propSet('SN_STATE', JSON.stringify({
     mode: 'idle_closed', question: '', pin: DEFAULT_PIN,
-    teams: '1팀|2팀|3팀|4팀|5팀', songs: '||||', highlightTeam: ''
+    teams: '1팀|2팀|3팀|4팀|5팀', songs: '||||', highlightTeam: '', revealStep: 0,
+    credits: DEFAULT_CREDITS, creditsTitle: DEFAULT_CREDITS_TITLE, creditsEnd: DEFAULT_CREDITS_END
   }));
 }
 function stateMap() { return propJson('SN_STATE', {}); }
@@ -410,23 +474,49 @@ function buildView() {
       }
     }
   }
-  /* 팀별 평균 점수는 최종 결과(result/winner) 화면에서만 내려준다 — 투표 중에는 폰·스크린·관리자 누구도 점수를 볼 수 없다.
+  /* ★ v15-reveal: 점수는 스크린·참가자 폰 응답에 아예 없다.
+     팀별 평균(avg)도 결과(result)·우승자(winner) 모드에서 내려주지 않는다 → view.votes 는 항상 빈 배열.
      대신 투표를 마친 테이블 번호(votedTables)를 내려 관리자가 미투표 테이블을 확인한다. */
-  const showVotes = parts[0] === 'result' || parts[0] === 'winner';
+  const showFinal = parts[0] === 'result' || parts[0] === 'winner';
   const votedTables = Object.keys(v.tables || {}).map(Number).filter(n => n > 0).sort((a, b) => a - b);
   const view = {
     ok: true, mode: parts[0] || 'idle', closed: parts[1] !== 'open', question: q,
     teams: teams.map((t, i) => ({ name: t, song: songs[i] || '' })),
     voteKind: 'score10',   /* v15: 팀마다 1~10점. 화면은 이 값이 없으면(옛 서버) 점수 입력을 열지 않는다 */
-    votes: showVotes ? agg.avg : [], voteCount: Number(v.count || 0), votedTables: votedTables,
+    votes: [], voteCount: Number(v.count || 0), votedTables: votedTables,
     answerOrder: ao, answers: answers, highlightTeam: String(m.highlightTeam || '')
   };
-  /* 최종 순위(심사 합산)는 결과 공개(result)·우승자(winner) 화면에서만 — 그 전엔 필드 자체가 없다 */
-  if (showVotes) {
+  /* 최종 순위(심사 합산)는 결과 공개(result)·우승자(winner) 화면에서만 — 그 전엔 필드 자체가 없다.
+     ★ 공개는 5등부터 한 단계씩: revealStep 만큼의 순위만 내려가고, 그 안에 있는 건 순위·팀명·노래뿐이다.
+        점수 필드(avg·voters·votePts·judge·judgePts·total)와 weights(비율)는 아예 넣지 않는다. */
+  if (showFinal) {
     const vw = judgeWeight(m);
-    view.final = computeFinal(view.teams, agg, judgeList(m, teams.length), vw);
-    view.weights = { vote: vw, judge: 100 - vw };
+    const all = computeFinal(view.teams, agg, judgeList(m, teams.length), vw);
+    const total = all.length;
+    const maxStep = revealCount(total);                       /* 3위까지 공개 */
+    const step = Math.max(0, Math.min(revealStepOf(m, total), maxStep));
+    const order = all.slice(0).reverse();          /* 낮은 순위부터 공개(5등 → 1등) */
+    const shown = order.slice(0, step);
+    const last = shown.length ? shown[shown.length - 1] : null;
+    const pub = function (r) { return { rank: r.rank, team: r.team, song: r.song || '' }; };
+    if (parts[0] === 'winner') {
+      /* ★ 대상(최종) 화면: 1위만. 2위 이름도 응답에 넣지 않는다(내부 서류·구두 안내). */
+      view.final = all.filter(function (r) { return r.rank === 1; }).map(pub);
+    } else {
+      view.final = shown.slice(0).sort(function (a, b) { return a.rank - b.rank || a.i - b.i; }).map(pub);
+    }
+    view.reveal = {
+      step: step, teams: total, revealCount: maxStep,
+      remaining: Math.max(0, maxStep - step),
+      targetReady: step >= maxStep,
+      last: last ? pub(last) : null
+    };
     view.prize = judgePrize(m);
+  }
+  /* ★ 마무리(엔딩 크레딧) 화면: mode 'credits' 일 때만 이름·후원 내용을 내려준다.
+     점수·상금 표(최우수 70만·우수 30만·참가상 3명 각 10만)는 절대 포함하지 않는다. */
+  if (parts[0] === 'credits') {
+    view.credits = creditsOf(m);
   }
   try { cache().put(VIEW_KEY, JSON.stringify(view), VIEW_TTL); } catch (x) { /* 캐시 실패는 무시 */ }
   return view;
@@ -509,10 +599,18 @@ function setMode(b) {
   ensureInit();
   if (String(b.pin) !== String(getPinValue())) return { ok: false, error: 'auth' };
   const ov = String(b.open).toLowerCase();
-  const key = String(b.mode) + (ov === 'true' || ov === '1' || ov === 'yes' ? '_open' : '_closed');
-  setState('mode', key);
+  const base = String(b.mode);
+  const key = base + (ov === 'true' || ov === '1' || ov === 'yes' ? '_open' : '_closed');
+  const m = stateMap();
+  m.mode = key;
+  /* 공개 단계(v15-reveal):
+     · '결과 공개' 를 누르면 다시 5등부터 → 공개 0단계(화면에는 아무것도 안 뜬다)
+     · '대상 발표(우승자 화면)' 로 넘어갈 때도 공개 단계는 그대로 둔다(2위 이름이 새어나가지 않게)
+     · 다른 모드로 나가면 공개 단계는 0 으로 되돌린다 */
+  if (base !== 'winner') m.revealStep = 0;
+  propSet('SN_STATE', JSON.stringify(m));
   refreshView();
-  return { ok: true, mode: key };
+  return { ok: true, mode: key, revealStep: Number(m.revealStep || 0) };
 }
 function nextQuestion(b) {
   ensureInit();
@@ -701,6 +799,10 @@ function seedDemo(b) {
   const qa = sh('quiz'); if (qa.getLastRow() > 1) qa.deleteRows(2, qa.getLastRow() - 1);
   setState('mode', 'idle_closed'); setState('question', ''); setState('highlightTeam', '');
   setState('judge', '[]'); setState('voteWeight', 50); setState('prize', '');
+  setState('revealStep', 0);
+  setState('credits', DEFAULT_CREDITS);
+  setState('creditsTitle', DEFAULT_CREDITS_TITLE);
+  setState('creditsEnd', DEFAULT_CREDITS_END);
   /* 미러도 같이 초기화 */
   propSetJson('SN_MIRROR_V', { v: MIRROR_VERSION, tables: {}, count: 0 });
   propSetJson('SN_MIRROR_Q', { v: MIRROR_VERSION, qid: '', items: [] });
@@ -870,6 +972,208 @@ function computeFinal(teams, agg, judge, vw) {
   rows.forEach(a => { a.rank = 1 + rows.filter(b => b.total > a.total || (b.total === a.total && b.judgePts > a.judgePts)).length; });
   return rows.sort((a, b) => a.rank - b.rank || a.i - b.i);
 }
+/* ---------- 공개 단계(v15-reveal): 5등부터 한 순위씩 ---------- */
+/* 팀 수 */
+function teamCount(m) {
+  const t = String((m && m.teams) || '1팀|2팀|3팀|4팀|5팀').split('|').filter(function (x) { return String(x).trim() !== ''; });
+  return t.length ? t.length : 5;
+}
+/* 공개는 '3위까지' 한다 → 공개 단계 수 = 팀수 − 2 (6팀이면 4번 클릭: 6등→5등→4등→3등).
+   그 다음 '대상 발표(최종 화면)' 버튼이 살아서 1·2등 두 팀만 남은 최종으로 넘어간다. */
+function revealCount(n) { return Math.max(1, (Number(n) || 0) - 2); }
+/* 공개 단계(0~팀수). 값이 잘못됐으면 0 */
+function revealStepOf(m, n) {
+  const v = Number(m && m.revealStep);
+  if (!isFinite(v)) return 0;
+  return Math.max(0, Math.min(Number(n) || 0, Math.floor(v)));
+}
+/* 현재 순위표(점수 포함) — 서버 내부 계산용. 화면 응답에는 절대 쓰지 않는다. */
+function finalTable(m) {
+  const teams = String((m && m.teams) || '').split('|');
+  const songs = String((m && m.songs) || '').split('|');
+  const n = teams.length;
+  return computeFinal(teams.map(function (t, i) { return { name: t, song: songs[i] || '' }; }),
+    scoreAgg(mirrorV(), n), judgeList(m, n), judgeWeight(m));
+}
+/* 관리자: '다음 순위 공개' — 낮은 순위부터(5등→4등→3등→2등→1등) 한 단계씩 */
+function revealNext(b) {
+  ensureInit();
+  if (String(b.pin) !== String(getPinValue())) return { ok: false, error: 'auth' };
+  const m = stateMap();
+  if (String(m.mode || '').split('_')[0] !== 'result') return { ok: false, error: 'not result mode' };
+  const n = teamCount(m);
+  const maxStep = revealCount(n);                 /* 3위까지만 공개 */
+  const cur = revealStepOf(m, n);
+  if (cur >= maxStep) {                          /* 더 공개할 순위가 없으면 그대로 */
+    return { ok: true, step: cur, total: n, remaining: 0, done: true, targetReady: true, last: null };
+  }
+  const step = cur + 1;
+  m.revealStep = step;
+  propSet('SN_STATE', JSON.stringify(m));
+  refreshView();
+  const order = finalTable(m).slice(0).reverse();   /* 낮은 순위부터 */
+  const last = order[step - 1];
+  return {
+    ok: true, step: step, total: n, remaining: Math.max(0, n - step),
+    last: last ? { rank: last.rank, team: last.team, song: last.song || '' } : null
+  };
+}
+/* 관리자: 공개를 처음부터(다시 5등부터) */
+function revealReset(b) {
+  ensureInit();
+  if (String(b.pin) !== String(getPinValue())) return { ok: false, error: 'auth' };
+  const m = stateMap();
+  m.revealStep = 0;
+  propSet('SN_STATE', JSON.stringify(m));
+  refreshView();
+  return { ok: true, step: 0, total: teamCount(m), remaining: teamCount(m) };
+}
+/* 관리자 전용: 그날 결과 스냅숏(점수 포함) — 'finalresult' 시트에 남긴다.
+   ★ 스크린·참가자 폰 응답에는 절대 나가지 않는다(관리자 PIN 필수). */
+function exportFinal(b) {
+  ensureInit();
+  if (String(b.pin) !== String(getPinValue())) return { ok: false, error: 'auth' };
+  const m = stateMap();
+  const all = finalTable(m);
+  const head = ['exportedAt', 'rank', 'team', 'song', 'avg', 'voters', 'votePts', 'judge', 'judgePts', 'total'];
+  const rows = all.map(function (r) {
+    return [new Date(), r.rank, r.team, r.song || '', r.avg, r.voters, r.votePts,
+      r.judge === null || r.judge === undefined ? '' : r.judge, r.judgePts, r.total];
+  });
+  try {
+    const s = sh('finalresult');
+    if (s.getLastRow() === 0) s.appendRow(head);
+    rows.forEach(function (r) { s.appendRow(r); });
+  } catch (e) {
+    return { ok: false, error: '결과 서류 저장 실패: ' + String(e && e.message ? e.message : e) };
+  }
+  refreshView();
+  return { ok: true, rows: rows.length, sheet: 'finalresult', at: new Date().toISOString() };
+}
+/* ---------- 마무리(엔딩 크레딧) ---------- */
+/* 대표님이 보낸 29개 목록 — 시드 기본값('초기화하기' 를 눌러도 그대로 나온다) */
+const DEFAULT_CREDITS_TITLE = '❤️함께해주시는 분들❤️';
+const DEFAULT_CREDITS_END = '올해 한 해 수고 많으셨습니다. 감사합니다.';
+const DEFAULT_CREDITS = [
+  '[2026 미얀마 한인회 송년의 밤]',
+  '1. 한인회 서원호 회장 - 대한항공 서울 왕복 티켓 1매',
+  '2. 서호그룹 서원호 회장 - 1,000만 짯',
+  '3. 수랏간 한식당- 200만짯',
+  '4. 지니투어 박찬수 대표 -200만짯',
+  '5. 봉제협회 - 300만짯',
+  '6. 한인회 김원석 부회장 -200만짯',
+  '7. 파도골프 & Gym 강철승 대표 - 마스크 1000장',
+  '8. KHM 강인식 회장 -500만짯',
+  '9. 한인회 조영철 부회장-100만짯',
+  '10. 미얀스타 정동진 회장 - 500만짯',
+  '11. JBJ GLOBAL 정분자 회장 - 고급이불 10개(400만짯 상당)',
+  '12. 로얄 KTV 최장훈 대표 로얄 노래방 사용권 10만짯 쿠폰 10장',
+  '13. 김진란-유진(톱테이 대표): 김치 400인분',
+  '14. 다문화 가족 협회-300만짯',
+  '15. 리얼스타 이수원 대표',
+  '    협찬 200만쨧',
+  '16. 그린가멘 이한철 이사',
+  '    협찬 100 만짯',
+  '17. 파리지엥 박구영 대표 200만짯',
+  '18. 요진미얀마 황성택 법인장 100만짯',
+  '19. 양곤시니어클럽 200만짯',
+  '20. GENIWAVE 법무회계 김천환 100만짯',
+  '21. 민주평통 (지회장 전종민) 100만짯',
+  '22. 골든메모리 (서동재 대표) 100만짯',
+  '23. 코코야자 (서동재 대표) 100만짯',
+  '24. 나디아퍼시픽 신길원 대표 500만짯',
+  '25. 더테이블 김민석 대표-200만짯',
+  '26. 롯데호텔 - 숙박권1매(레이크뷰,2인조식포함)/주말 시푸드뷔페 1매(2인용)/주중 뷔페1매(2인용)',
+  '27. 제이랜드 홍석철 대표 - 200만짯',
+  '28. 채움 한은희 대표-100만짯',
+  '29. 라온 미얀마 강연희 대표-100만짯'
+].join('\n');
+/* 대표님이 한 칸에 붙여넣는 원문 → 항목 구조로 파싱한다(화면은 렌더만 한다).
+   규칙:
+     · 줄바꿈으로 나눈다.
+     · 숫자로 시작하는 줄('1.' '10.' 등)이 새 항목의 시작.
+     · 숫자로 시작하지 않는 줄은 직전 항목에 이어붙임(예: '15. 리얼스타 이수원 대표' + '협찬 200만짯').
+     · 항목 안에서 첫 번째 ' - '(또는 '–')를 기준으로 왼쪽(이름·단체) / 오른쪽(후원 내용) 분리.
+       구분자가 없으면 전체를 왼쪽에 넣고 오른쪽은 빈칸.
+     · 표시용 앞의 'N.' 번호는 제거(영화 크레딧 스타일). 순서는 그대로.
+     · 첫 줄 '[2026 미얀마 한인회 송년의 밤]' 처럼 대괄호 줄은 head(타이틀)로 따로 뽑는다.
+     · 항목이 나오기 전의 숫자 없는 줄은 title(❤️함께해주시는 분들❤️ 같은 것)로 본다. */
+function creditsParse(raw) {
+  const text = String(raw === null || raw === undefined ? '' : raw);
+  const lines = text.split(/\r\n|\r|\n/);
+  let head = '', title = '';
+  const items = [];
+  lines.forEach(function (rawLine) {
+    const line = String(rawLine === null || rawLine === undefined ? '' : rawLine).replace(/\s+$/, '').trim();
+    if (!line) return;
+    if (!items.length && !head && !title && /^\[.+\]$/.test(line)) { head = line.replace(/^\[/, '').replace(/\]$/, '').trim(); return; }
+    if (/^\d+\s*[.)]\s*/.test(line)) {
+      items.push({ left: line.replace(/^\d+\s*[.)]\s*/, '').trim(), right: '' });
+      return;
+    }
+    if (items.length) {
+      const it = items[items.length - 1];
+      it.left = it.left ? (it.left + ' ' + line).trim() : line;
+      return;
+    }
+    if (!title) { title = line; return; }
+    items.push({ left: line, right: '' });
+  });
+  const out = items.map(function (it) {
+    const s = (it.left + (it.right ? ' ' + it.right : '')).trim();
+    const sp = splitCredit(s);
+    return sp || { name: s, detail: '' };
+  });
+  return { head: head, title: title, items: out };
+}
+/* 항목 안에서 왼쪽(이름·단체) / 오른쪽(후원 내용) 을 가르는 구분자.
+   ' - ' · '- ' · '-숫자' 만 구분자로 본다('김진란-유진' 처럼 이름 안의 하이픈은 안 잘린다). */
+function splitCredit(s) {
+  const t = String(s === null || s === undefined ? '' : s);
+  const re = /\s+[-–]\s+|\s*[-–]\s+|\s*[-–](?=\d)/g;
+  const m = re.exec(t);
+  if (!m) return null;
+  const left = t.slice(0, m.index).trim(), right = t.slice(m.index + m[0].length).trim();
+  if (!left || !right) return null;
+  return { name: left, detail: right };
+}
+function creditsOf(m) {
+  const p = creditsParse(m && m.credits);
+  return {
+    head: p.head,
+    title: p.title || String((m && m.creditsTitle) || DEFAULT_CREDITS_TITLE),
+    items: p.items,
+    end: String((m && m.creditsEnd) || DEFAULT_CREDITS_END)
+  };
+}
+/* 관리자: 후원자 목록 저장(원문 그대로) */
+function setCredits(b) {
+  ensureInit();
+  if (String(b.pin) !== String(getPinValue())) return { ok: false, error: 'auth' };
+  const m = stateMap();
+  if (b.credits !== undefined) m.credits = String(b.credits).slice(0, 20000);
+  if (b.title !== undefined) m.creditsTitle = String(b.title).replace(/[\r\n\t]+/g, ' ').trim().slice(0, 80);
+  if (b.end !== undefined) m.creditsEnd = String(b.end).replace(/[\r\n\t]+/g, ' ').trim().slice(0, 200);
+  propSet('SN_STATE', JSON.stringify(m));
+  refreshView();
+  const c = creditsOf(m);
+  return { ok: true, saved: true, credits: c, count: c.items.length };
+}
+
+/* 관리자: 원문 목록 확인(편집용) */
+function getCredits(b) {
+  ensureInit();
+  if (String(b.pin) !== String(getPinValue())) return { ok: false, error: 'auth' };
+  const m = stateMap();
+  return {
+    ok: true,
+    credits: String(m.credits || ''),
+    title: String(m.creditsTitle || DEFAULT_CREDITS_TITLE),
+    end: String(m.creditsEnd || DEFAULT_CREDITS_END),
+    parsed: creditsOf(m)
+  };
+}
+
 function judgeParse(raw, n) {
   let a = raw;
   if (typeof a === 'string') { try { a = JSON.parse(a); } catch (x) { a = a.split(','); } }
@@ -900,6 +1204,9 @@ function setJudgeScores(b) {
     m.voteWeight = w;
   }
   if (b.prize !== undefined) m.prize = String(b.prize).replace(/[\r\n\t]+/g, ' ').trim().slice(0, 60);
+  /* 점수·비율이 바뀌면 순위가 바뀔 수 있다 → 공개 단계는 0 으로 되돌린다
+     (이미 공개한 순위와 새 순위가 어긋나지 않게). */
+  m.revealStep = 0;
   propSet('SN_STATE', JSON.stringify(m));
   refreshView();
   return judgeInfo(m, true);
@@ -919,5 +1226,11 @@ function judgeInfo(m, saved) {
   if (String(m.mode || '') !== 'vote_open') {
     preview = computeFinal(teams.map((t, i) => ({ name: t, song: songs[i] || '' })), scoreAgg(mirrorV(), teams.length), scores, vw);
   }
-  return { ok: true, saved: !!saved, judge: { scores: scores, weights: { vote: vw, judge: 100 - vw }, prize: judgePrize(m) }, preview: preview };
+  const n = teams.length;
+  const step = revealStepOf(m, n);
+  return {
+    ok: true, saved: !!saved, judge: { scores: scores, weights: { vote: vw, judge: 100 - vw }, prize: judgePrize(m) },
+    preview: preview,
+    reveal: { step: step, teams: n, remaining: Math.max(0, n - step) }
+  };
 }

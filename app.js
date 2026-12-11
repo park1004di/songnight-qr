@@ -76,12 +76,12 @@ async function call(action, data, opts){
 const MODE_LABEL = {
   'idle': '⏸ 대기 화면', 'vote:open': '🎤 가왕전 투표 진행 중', 'vote:closed': '🗳 투표 마감 · 집계 중',
   'quiz:open': '❓ 퀴즈 진행 중', 'quiz:closed': '✔ 퀴즈 정답 공개', 'transit': '🎬 준비영상 상영 중',
-  'result': '🏆 최종 결과 공개', 'winner': '👑 우승자 화면', 'songmain': '🎤 가왕전 메인화면', 'quizmain': '❓ 퀴즈 메인화면'
+  'result': '🏆 최종 결과 공개', 'winner': '👑 우승자 화면', 'credits': '🎬 마무리 화면', 'songmain': '🎤 가왕전 메인화면', 'quizmain': '❓ 퀴즈 메인화면'
 };
 function modeKey(st){
   const m = st && st.mode || 'idle';
   if(m==='vote' || m==='quiz') return m + (st.closed ? ':closed' : ':open');
-  if(m==='transit' || m==='result' || m==='winner' || m==='songmain' || m==='quizmain') return m;
+  if(m==='transit' || m==='result' || m==='winner' || m==='credits' || m==='songmain' || m==='quizmain') return m;
   return 'idle';
 }
 function modeLabel(st){
@@ -445,7 +445,7 @@ function adminMain(pin){
           <p class="pane-help" id="aVoteHelp">득표수는 투표 중에는 보이지 않고, 최종 결과 화면을 띄울 때 스크린에 공개됩니다.</p>
         </div>
         <div class="a-judge" id="aJudge" data-testid="judge-root">
-          <div class="j-head"><b>⚖ 심사위원 점수</b><span class="j-step">투표 마감 뒤 ① 점수 저장 → ② 결과 공개 → ③ 우승자 화면 → ④ 대기화면</span></div>
+          <div class="j-head"><b>⚖ 심사위원 점수</b><span class="j-step">투표 마감 뒤 ① 점수 저장 → ② 결과 공개 → ③ 다음 순위 공개 → ④ 대상 발표 → ⑤ 마무리 화면 → ⑥ 대기화면</span></div>
           <div class="j-weights">
             <label>투표 비율 <input type="number" min="0" max="100" step="1" id="jVw" value="50" data-testid="judge-vote-weight"> %</label>
             <span>/</span>
@@ -457,10 +457,13 @@ function adminMain(pin){
           <button type="button" class="btn" data-act="judgeSave" data-testid="judge-save">① ⚖ 심사 점수·비율 저장</button>
           <div class="j-msg" id="jMsg" data-testid="judge-msg"></div>
           <div class="j-preview" id="jPreview" data-testid="judge-preview" hidden></div>
+          <p class="j-reveal" id="jReveal" data-testid="reveal-status"></p>
           <div class="j-flow">
             <button type="button" class="btn" data-act="resultReveal" data-testid="act-result-reveal">② 🏆 결과 공개</button>
-            <button type="button" class="btn" data-act="winner" data-testid="act-winner">③ 👑 우승자 화면</button>
-            <button type="button" class="btn ghost" data-act="idle" data-testid="act-idle-flow">④ ⏸ 대기화면으로</button>
+            <button type="button" class="btn" data-act="revealNext" data-testid="act-reveal-next">③ ▶ 다음 순위 공개</button>
+            <button type="button" class="btn" data-act="winner" data-testid="act-winner">④ 👑 대상 발표</button>
+            <button type="button" class="btn" data-act="credits" data-testid="act-credits">⑤ 🎬 마무리 화면</button>
+            <button type="button" class="btn ghost" data-act="idle" data-testid="act-idle-flow">⑥ ⏸ 대기화면으로</button>
           </div>
         </div>
       </section>
@@ -497,6 +500,15 @@ function adminMain(pin){
           <b>팀 이름 · 노래 바꾸기</b>
           <div id="teamEdit"></div>
           <button class="btn ghost" data-act="saveTeams" data-testid="act-save-teams">팀 정보 저장</button>
+        </div>
+        <div class="tool">
+          <b>후원자 목록 (마무리 화면)</b>
+          <p class="muted">한 칸에 줄바꿈으로 붙여넣으면 항목별로 정리됩니다. 번호는 자동으로 지워집니다.</p>
+          <label class="j-prize">제목 <input type="text" id="crTitle" maxlength="80" placeholder="❤️함께해주시는 분들❤️" data-testid="credits-title"></label>
+          <textarea id="crText" rows="8" placeholder="1. 한인회 서원호 회장 - 대한항공 서울 왕복 티켓 1매" data-testid="credits-text"></textarea>
+          <label class="j-prize">마지막 인사말 <input type="text" id="crEnd" maxlength="200" placeholder="올해 한 해 수고 많으셨습니다. 감사합니다." data-testid="credits-end"></label>
+          <button class="btn ghost" data-act="creditsSave" data-testid="act-credits-save">후원자 목록 저장</button>
+          <div class="j-msg" id="crMsg" data-testid="credits-msg"></div>
         </div>
         <div class="tool">
           <b>화면 바로가기</b>
@@ -538,6 +550,7 @@ function adminMain(pin){
   adminTab(sessionStorage.getItem('sn_tab') || 'song');
   adminLoadQuestions();
   judgeLoad();
+  creditsLoad();
   adminPoll();
   clearInterval(A.timer); A.timer = setInterval(adminPoll, ADMIN_POLL_MS);
 }
@@ -628,7 +641,7 @@ async function adminClick(e){
     return adminDo(t, 'setMode', {mode:'quiz', open:false}, {mode:'quiz', closed:true}, '✅ 정답을 공개하고 답 입력을 마감했습니다');
   }
   if(act==='transit') return adminDo(t, 'setMode', {mode:'transit', open:true}, {mode:'transit', closed:false}, '✅ 스크린에 준비영상을 띄웠습니다');
-  if(act==='result')  return adminDo(t, 'setMode', {mode:'result', open:true}, {mode:'result', closed:false}, '✅ 최종 결과 화면을 띄웠습니다', true);
+  if(act==='result')  return adminDo(t, 'setMode', {mode:'result', open:true}, {mode:'result', closed:false}, '✅ 결과 화면을 띄웠습니다 (5등부터 한 순위씩 공개)', true);
   if(act==='judgeSave') return judgeSave(t);
   if(act==='resultReveal'){
     if(st.mode==='vote' && !st.closed){ toast('먼저 투표를 마감해 주세요 (🗳 투표 마감하기)', true); return; }
@@ -637,9 +650,33 @@ async function adminClick(e){
     const n = (st.teams||[]).length;
     const blank = []; for(let i=0;i<n;i++) if(sc[i]===null || sc[i]===undefined) blank.push(i+1);
     if(blank.length && !confirm(`심사 점수가 비어 있는 팀이 있습니다 (${blank.join(', ')}번). 빈 팀은 심사점수 0점으로 계산됩니다. 그래도 결과를 공개할까요?`)) return;
-    return adminDo(t, 'setMode', {mode:'result', open:true}, {mode:'result', closed:false}, '✅ 최종 결과를 스크린에 공개했습니다', true);
+    return adminDo(t, 'setMode', {mode:'result', open:true}, {mode:'result', closed:false}, '✅ 결과 화면을 띄웠습니다 — "③ 다음 순위 공개"로 5등부터 한 순위씩 공개합니다', true);
   }
-  if(act==='winner') return adminDo(t, 'setMode', {mode:'winner', open:true}, {mode:'winner', closed:false}, '✅ 스크린에 우승자 화면을 띄웠습니다', true);
+  if(act==='revealNext'){
+    if(st.mode!=='result'){ toast('먼저 "② 결과 공개" 를 눌러 주세요', true); return; }
+    const rv = st.reveal || {step:0, teams:(st.teams||[]).length, remaining:(st.teams||[]).length};
+    if(rv.remaining<=0){ toast('이미 3위까지 공개했습니다 — "④ 대상 발표" 를 누르세요', true); return; }
+    return adminDo(t, 'revealNext', {}, null, '✅ 다음 순위를 공개했습니다');
+  }
+  if(act==='winner'){
+    const rv = st.reveal || null;
+    if(st.mode==='result' && rv && !rv.targetReady){ toast(`아직 ${rv.remaining}개 순위가 공개되지 않았습니다 — "③ 다음 순위 공개"를 먼저 눌러 주세요`, true); return; }
+    return adminDo(t, 'setMode', {mode:'winner', open:true}, {mode:'winner', closed:false}, '✅ 스크린에 대상(우승자) 화면을 띄웠습니다', true);
+  }
+  if(act==='credits') return adminDo(t, 'setMode', {mode:'credits', open:true}, {mode:'credits', closed:false}, '✅ 스크린에 마무리(크레딧) 화면을 띄웠습니다', true);
+  if(act==='creditsSave'){
+    const txt = document.getElementById('crText');
+    const ttl = document.getElementById('crTitle');
+    const end = document.getElementById('crEnd');
+    const msg = document.getElementById('crMsg');
+    const done = btnBusy(t);
+    const r = await call('setCredits', {pin:A.pin, credits:txt?txt.value:'', title:ttl?ttl.value:'', end:end?end.value:''});
+    done(!!r.ok);
+    if(!r.ok){ if(msg){ msg.className='j-msg bad'; msg.textContent='⚠️ 저장 실패: '+errText(r); } return; }
+    if(msg){ msg.className='j-msg ok'; msg.textContent=`✅ 저장했습니다 (항목 ${r.count||0}개)`; }
+    toast('✅ 후원자 목록을 저장했습니다');
+    return;
+  }
   if(act==='songMain') return adminDo(t, 'setMode', {mode:'songmain', open:false}, {mode:'songmain', closed:true}, '✅ 스크린에 가왕전 메인화면을 띄웠습니다', true);
   if(act==='quizMain') return adminDo(t, 'setMode', {mode:'quizmain', open:false}, {mode:'quizmain', closed:true}, '✅ 스크린에 퀴즈 메인화면을 띄웠습니다', true);
   if(act==='idle')    return adminDo(t, 'setMode', {mode:'idle', open:false}, {mode:'idle', closed:true}, '✅ 대기 화면으로 바꿨습니다', true);
@@ -764,6 +801,24 @@ function adminRender(failed){
     c.classList.toggle('hl', !!st.highlightTeam && st.highlightTeam===t.name);
   });
   $('aVoteCount').textContent = st.voteCount ?? votes.reduce((a,b)=>a+(+b||0),0);
+  /* 공개 진행 표시(5등부터 한 순위씩) */
+  const rv = st.reveal || null;
+  const rEl = $('jReveal');
+  if(rEl){
+    if(st.mode==='result' && rv){
+      rEl.textContent = rv.remaining>0
+        ? `공개 ${rv.step}/${rv.revealCount||rv.teams} · 남은 공개 ${rv.remaining}개 — "③ 다음 순위 공개"를 누를 때마다 낮은 순위부터 한 순위씩 나갑니다`
+        : `공개 ${rv.step}/${rv.revealCount||rv.teams} · 3위까지 모두 공개했습니다 — "④ 대상 발표"를 누르세요`;
+      rEl.classList.toggle('done', rv.remaining<=0);
+    } else if(st.mode==='winner'){
+      rEl.textContent = '대상(우승자) 화면입니다';
+    } else if(st.mode==='credits'){
+      rEl.textContent = '마무리(크레딧) 화면입니다';
+    } else {
+      rEl.textContent = '결과 공개(②) 후 "③ 다음 순위 공개"로 5등부터 한 순위씩 공개합니다';
+      rEl.classList.remove('done');
+    }
+  }
   if(scoreVote(st) !== JG.score){ JG.score = scoreVote(st); judgeSetWeights(+document.getElementById('jVw').value||50); judgePreview(); scoreHelp(); }
   judgeRows(teams);
   adminMissing(st);
@@ -823,8 +878,7 @@ const fmt2 = x => (Math.round((+x||0)*100)/100).toFixed(2);
 /* 관리자 안내 문구도 투표 방식에 맞춘다 */
 function scoreHelp(){
   const el = document.getElementById('aVoteHelp'); if(!el) return;
-  el.textContent = JG.score ? '팀별 점수(평균)는 투표 중에는 보이지 않고, 최종 결과 화면을 띄울 때 스크린에 공개됩니다.'
-                            : '득표수는 투표 중에는 보이지 않고, 최종 결과 화면을 띄울 때 스크린에 공개됩니다.';
+  el.textContent = '점수(평균·투표점수·심사점수·합계)는 스크린에도 참가자 폰에도 나오지 않습니다. 관리자 미리보기와 결과 서류에만 남습니다.';
 }
 function judgeSetWeights(vw, from){
   vw = Math.max(0, Math.min(100, Math.round(+vw||0)));
@@ -877,7 +931,7 @@ function judgePreview(){
   if(!P || !P.length){ el.hidden = true; el.innerHTML = ''; return; }
   const sc = P[0].avg !== undefined;   // v15 서버는 avg(평균)·voters, 옛 서버는 votes(득표)
   el.hidden = false;
-  el.innerHTML = `<div class="jp-h">미리 보기 (관리자만 보임 · 스크린에는 결과 공개 때 나갑니다)</div>
+  el.innerHTML = `<div class="jp-h">미리 보기 (관리자만 보임 · 스크린·참가자 폰에는 점수가 나오지 않습니다)</div>
     <table><thead><tr><th>순위</th><th>팀</th><th>${sc ? '평균(10점)' : '득표'}</th><th>투표(${w.vote}%)</th><th>심사</th><th>심사(${w.judge}%)</th><th>합계</th></tr></thead><tbody>
     ${P.map(x=>`<tr class="${x.rank===1?'top':''}" data-testid="judge-preview-row"><td>${x.rank}</td><td>${esc(x.team)}</td><td>${sc ? (x.voters ? `★ ${fmt2(x.avg)}` : '—') : x.votes}</td><td>${x.votePts.toFixed(1)}</td><td>${x.judge===null?'—':x.judge}</td><td>${x.judgePts.toFixed(1)}</td><td><b>${x.total.toFixed(1)}</b></td></tr>`).join('')}
     </tbody></table>`;
@@ -885,6 +939,15 @@ function judgePreview(){
 function judgeOld(r){
   // 옛 서버(v11 이하)는 모르는 요청에 {ok:true, mode:'ready'}만 돌려준다 → 저장된 척하지 않는다
   return r && r.ok && !r.judge;
+}
+/* 관리자: 후원자 목록(원문) 불러오기 */
+async function creditsLoad(){
+  const r = await call('getCredits', {pin:A.pin});
+  if(!r || !r.ok) return;
+  const t=document.getElementById('crText'), ttl=document.getElementById('crTitle'), e=document.getElementById('crEnd');
+  if(t && !t.value) t.value = r.credits || '';
+  if(ttl && !ttl.value) ttl.value = r.title || '';
+  if(e && !e.value) e.value = r.end || '';
 }
 async function judgeLoad(){
   const r = await call('getJudge', {pin:A.pin});
@@ -1112,6 +1175,7 @@ function screenKindFor(st, fixed){
   if(m==='transit') return 'transit';
   if(m==='result') return 'result';
   if(m==='winner') return 'winner';
+  if(m==='credits') return 'credits';
   if(m==='songmain') return 'songmain';
   if(m==='quizmain') return 'quizmain';
   return 'idle';
@@ -1192,6 +1256,7 @@ const STAGE_HTML = '<div class="s-stage" id="sStage" hidden><small>지금 무대
 function screenBuild(kind, st){
   document.body.classList.add('screen');
   screenFonts();
+  if(kind!=='result') S.revealStep = 0;   /* 결과 화면을 벗어나면 공개 진행 기록을 초기화 */
   const teams = st.teams || [];
   const dense = teams.length > 6 ? (teams.length > 9 ? ' dense2' : ' dense') : '';
   let inner = '', media = false;
@@ -1202,16 +1267,10 @@ function screenBuild(kind, st){
       <div class="s-vstat" id="sVStat"><i></i><b id="sVStatTxt">투표중</b></div>
       <div class="s-lineup s-vlist${dense}" id="sTeams">${teams.map((t,i)=>`<div class="s-li" data-i="${i}"><span class="no">${i+1}</span><span class="nm">${esc(t.name)}</span><span class="sg">${esc(t.song||'')}</span></div>`).join('')}</div>
       <p class="s-sub s-foot" id="sSub">${scoreVote(st) ? '각 테이블 폰에서 팀마다 1~10점을 매겨 주세요' : '각 테이블 폰에서 투표해 주세요'}</p>`;
-  } else if(kind==='result' && Array.isArray(st.final) && st.final.length){
+  } else if(kind==='result'){
     inner = finalHtml(st);
   } else if(kind==='winner'){
     inner = winnerHtml(st);
-  } else if(kind==='result'){
-    inner = `<p class="s-kicker">${EVENT_KICKER}</p>
-      <h1 class="s-title">가왕전 최종 결과</h1>${ORN}
-      <p class="s-sub" id="sSub"></p>
-      <div class="s-teams${dense}" id="sTeams">${teams.map((t,i)=>`
-        <div class="s-team" data-i="${i}"><span class="no">${i+1}</span><span class="nm">${esc(t.name)}</span><span class="bar"><i></i></span><b class="vt">0</b></div>`).join('')}</div>`;
   } else if(kind==='quiz'){
     const q = st.question;
     inner = q ? `<p class="s-kicker">${EVENT_KICKER}</p><h1 class="s-title">퀴즈 ${esc(q.idx)}</h1>${ORN}
@@ -1228,6 +1287,8 @@ function screenBuild(kind, st){
       ${STAGE_HTML}
       <div class="s-lineup${dense}">${teams.map((t,i)=>`<div class="s-li" data-i="${i}"><span class="no">${i+1}</span><span class="nm">${esc(t.name)}</span><span class="sg">${esc(t.song||'')}</span></div>`).join('')}</div>
       <p class="s-sub s-foot">공연이 끝나면 테이블 폰으로 투표해 주세요</p>`;
+  } else if(kind==='credits'){
+    inner = creditsHtml(st);
   } else if(kind==='quizmain'){
     inner = `<p class="s-kicker">${EVENT_KICKER}</p>
       <h1 class="s-title huge">도전! 퀴즈</h1>${ORN}
@@ -1243,7 +1304,7 @@ function screenBuild(kind, st){
     inner = `<div class="s-idle">${waitMediaHtml()}<h1 class="s-sr">2026 미얀마 한인회 송년의 밤</h1>
       <div class="s-stage s-stage-ov" id="sStage" hidden><small>지금 무대</small><b id="sStageName"></b><span id="sStageSong"></span></div></div>`;
   }
-  const fx = kind==='winner' ? ' winner' : (kind==='result' && Array.isArray(st.final) && st.final.length ? ' final' : '');
+  const fx = kind==='winner' ? ' winner' : (kind==='credits' ? ' credits' : (kind==='result' && Array.isArray(st.final) && st.final.length ? ' final' : ''));
   $app.innerHTML = `<div class="s-frame${media ? ' media' : ''}${fx}" data-testid="screen-root" data-kind="${kind}"><div class="s-inner">${inner}</div></div>`;
   const v = document.getElementById('sVideo');
   if(v){
@@ -1254,7 +1315,7 @@ function screenBuild(kind, st){
   }
 }
 function screenUpdate(kind, st){
-  const teams = st.teams || [], votes = (st.votes||[]).map(v=>+v||0);
+  const teams = st.teams || [];
   const stage = document.getElementById('sStage');
   if(stage){
     const i = teams.findIndex(t=>st.highlightTeam && t.name===st.highlightTeam);
@@ -1270,28 +1331,15 @@ function screenUpdate(kind, st){
     document.getElementById('sVTitle').textContent = open ? '이제부터 투표를 시작합니다' : '투표가 마감되었습니다';
     document.getElementById('sVStatTxt').textContent = open ? '투표중' : '투표 마감 · 집계 중';
     document.getElementById('sSub').textContent = open ? (scoreVote(st) ? '각 테이블 폰에서 팀마다 1~10점을 매겨 주세요' : '각 테이블 폰에서 투표해 주세요') : '잠시 후 결과를 발표합니다';
-  } else if(kind==='result' && Array.isArray(st.final) && st.final.length){
-    /* 심사 합산 순위표는 뼈대를 만들 때 다 그렸다(값이 바뀌면 finalSig 로 다시 만든다) */
   } else if(kind==='result'){
-    const max = Math.max(1, ...votes);
-    const sub = document.getElementById('sSub');
-    sub.textContent = `총 ${votes.reduce((a,b)=>a+b,0)}표`;
-    const rows = [...document.querySelectorAll('.s-team')];
-    rows.forEach(row=>{
-      const i = +row.dataset.i;   // 결과 화면은 줄 순서가 바뀌므로 화면 위치가 아니라 팀 번호로 찾는다
-      if(kind==='result'){
-        row.querySelector('.vt').textContent = votes[i] ?? 0;
-        row.querySelector('.bar i').style.width = Math.round(100*(votes[i]||0)/max) + '%';
-      }
-      row.classList.toggle('hl', !!st.highlightTeam && teams[i] && teams[i].name===st.highlightTeam);
-    });
-    if(kind==='result'){
-      // 득표순으로 줄 순서만 바꾼다(요소는 그대로)
-      const box = document.getElementById('sTeams');
-      rows.slice().sort((a,b)=>(votes[+b.dataset.i]||0)-(votes[+a.dataset.i]||0)).forEach(r=>box.appendChild(r));
-      rows.forEach(r=>r.classList.remove('first'));
-      if(votes.some(v=>v>0)) box.firstElementChild.classList.add('first');
+    /* 공개 단계가 늘면 방금 공개된 줄만 살짝 커지는 애니메이션 */
+    const rv = st.reveal || {step:0};
+    if(rv.step > (S.revealStep||0) && rv.last){
+      document.querySelectorAll('.f-row[data-rank]').forEach(el=>{
+        if(+el.dataset.rank === +rv.last.rank) el.classList.add('pop');
+      });
     }
+    S.revealStep = rv.step || 0;
   } else if(kind==='quiz' && st.question){
     const q = st.question, ao = st.answerOrder || [];
     const fast = document.getElementById('sFast');
@@ -1361,35 +1409,55 @@ function screenAnswers(q, answers, fast){
     <div class="a-grid">${cards}</div>`;
 }
 /* ---------- 최종 결과(심사 합산) · 우승자 화면 ----------
-   서버가 result / winner 모드에서만 final:[{team,song,avg,voters,votePts,judge,judgePts,total,rank}] 과
-   (v14 이하 서버는 avg·voters 대신 votes=득표)
-   weights:{vote,judge}, prize 를 준다. final 이 없으면(옛 서버) 결과 화면은 기존 득표 막대로 보인다. */
+   서버(v15-reveal)가 result / winner 모드에서만 final:[{rank,team,song}] 과 reveal:{step,teams,remaining,last} 를 준다.
+   ★ 점수(평균·득표·투표점수·심사점수·합계)와 비율은 서버 응답에 아예 없다 — 화면에는 순위·팀명·노래만 나온다.
+   ★ 공개는 5등부터 한 순위씩: final 에는 '지금까지 공개된' 순위만 들어온다(미공개 팀·순위는 응답에도 없다). */
 const fmt1 = x => (Math.round((+x||0)*10)/10).toFixed(1);
 function finalSig(kind, st){
   if(kind!=='result' && kind!=='winner') return '';
-  return '|' + JSON.stringify([st.final||null, st.weights||null, st.prize||'', kind==='winner' ? '' : (st.votes||[])]);
+  return '|' + JSON.stringify([st.final||null, st.reveal||null, st.prize||'']);
 }
 function finalHtml(st){
-  const F = st.final, w = st.weights || {vote:50, judge:50};
+  const F = st.final || [], rv = st.reveal || {step:0, teams:0, remaining:0};
   const n = F.length, dense = n > 6 ? (n > 9 ? ' dense2' : ' dense') : '';
-  const sc = F[0] && F[0].avg !== undefined;   // v15: 팀마다 1~10점 평균
-  const tables = sc ? (+st.voteCount || Math.max(0, ...F.map(x=>+x.voters||0))) : 0;
-  const note = sc
-    ? `${tables}개 테이블 참여 · 투표점수 = 평균 점수 ÷ 10 × ${w.vote} · 심사점수 = 심사 점수 ÷ 100 × ${w.judge} · 100점 만점`
-    : `총 ${F.reduce((a,x)=>a+(+x.votes||0),0)}표 · 투표점수 = 득표 ÷ 최다 득표 × ${w.vote} · 심사점수 = 심사 점수 ÷ 100 × ${w.judge} · 100점 만점`;
+  const head = `<div class="f-row f-head"><span>순위</span><span class="nm">팀</span><span class="sg">노래</span></div>`;
+  const rows = F.map(x=>`<div class="f-row${x.rank===1 ? ' first' : ''}" data-testid="final-row" data-rank="${x.rank}">
+        <span class="rk">${x.rank===1 ? '👑' : ''}${x.rank}<small>위</small></span><span class="nm">${(n=>`${esc(n.main)}${n.sub ? `<small>${esc(n.sub)}</small>` : ''}`)(splitName(x.team))}</span><span class="sg">${esc(x.song||'')}</span></div>`).join('');
+  const body = n ? rows
+    : `<div class="f-wait" data-testid="result-waiting"><b>🏆 결과가 집계되었습니다</b><small>잠시 뒤 5등부터 한 순위씩 공개됩니다</small></div>`;
+  const sub = n
+    ? `공개된 순위 ${n}개` + (rv.remaining ? ` · 남은 공개 ${rv.remaining}개` : ' · 모두 공개되었습니다')
+    : '곧 순위를 공개합니다';
   return `<p class="s-kicker">${EVENT_KICKER} 가왕전</p>
     <h1 class="s-title">최종 결과</h1>${ORN}
-    <div class="s-final${dense}${sc ? ' f-score' : ''}" data-testid="screen-final">
-      <div class="f-row f-head"><span>순위</span><span class="nm">팀</span><span class="sg">곡</span>${sc ? '<span>평균 ★</span>' : ''}<span>투표 (${w.vote}%)</span><span>심사 (${w.judge}%)</span><span>합계</span></div>
-      ${F.map(x=>`<div class="f-row${x.rank===1 ? ' first' : ''}" data-testid="final-row" data-rank="${x.rank}">
-        <span class="rk">${x.rank===1 ? '👑' : ''}${x.rank}<small>위</small></span><span class="nm">${(n=>`${esc(n.main)}${n.sub ? `<small>${esc(n.sub)}</small>` : ''}`)(splitName(x.team))}</span><span class="sg">${esc(x.song||'')}</span>
-        ${sc ? `<span class="pt av" data-testid="final-avg">${x.voters ? '★ ' + fmt2(x.avg) : '—'}</span>` : ''}<span class="pt">${fmt1(x.votePts)}</span><span class="pt">${fmt1(x.judgePts)}</span><b class="tot">${fmt1(x.total)}</b></div>`).join('')}
+    <div class="s-final f-rank${dense}" data-testid="screen-final">
+      ${head}${body}
     </div>
-    <p class="s-sub f-note" id="sSub">${note}</p>`;
+    <p class="s-sub f-note" id="sSub">${sub}</p>`;
 }
 function splitName(name){
   const m = String(name||'').match(/^(.*?)\s*[(（]([^)）]*)[)）]\s*$/);
   return m && m[1] ? {main:m[1], sub:m[2]} : {main:String(name||''), sub:''};
+}
+/* ---------- 마무리(엔딩 크레딧) 화면 ----------
+   서버가 mode 'credits' 에서만 credits:{head,title,items:[{name,detail}],end} 를 준다.
+   가운데를 기준으로 2열 대칭(왼쪽=이름 오른쪽 정렬 / 오른쪽=후원 내용 왼쪽 정렬) 위로 올라간다.
+   점수·상금 표는 이 응답에 절대 들어오지 않는다. */
+function creditsHtml(st){
+  const C = st.credits || {head:'', title:'', items:[], end:''};
+  const items = C.items || [];
+  const left = items.filter((_,i)=> i%2===0);
+  const right = items.filter((_,i)=> i%2===1);
+  const line = (x, cls)=>`<div class="cr-item ${cls}"><span class="nm">${esc(x.name||'')}</span>${x.detail?`<span class="dt">${esc(x.detail)}</span>`:''}</div>`;
+  const col = (arr, cls)=>`<div class="cr-col ${cls}">${arr.map(x=>line(x, cls)).join('')}</div>`;
+  return `<div class="s-credits" data-testid="screen-credits">
+      ${C.head ? `<p class="cr-head">${esc(C.head)}</p>` : ''}
+      ${C.title ? `<h1 class="cr-title">${esc(C.title)}</h1>` : ''}
+      <div class="cr-scroll" data-testid="credits-scroll">
+        <div class="cr-cols">${col(left,'l')}${col(right,'r')}</div>
+        ${C.end ? `<div class="cr-end" data-testid="credits-end">${esc(C.end)}</div>` : ''}
+      </div>
+    </div>`;
 }
 function winnerHtml(st){
   let W = (st.final||[]).filter(x=>x.rank===1);
@@ -1412,7 +1480,7 @@ function winnerHtml(st){
     <div class="w-prize" data-testid="winner-prize"><small>부상</small><b>${esc(prize)}</b></div>`;
 }
 function screen(kind){
-  const valid = ['auto','idle','vote','quiz','result','winner','transit','songmain','quizmain'];
+  const valid = ['auto','idle','vote','quiz','result','winner','credits','transit','songmain','quizmain'];
   const fixed = valid.includes(kind) ? kind : 'auto';
   // 대기 이미지 주소를 먼저 확인한 뒤 화면을 그린다(1.5초 안에 답이 없으면 그냥 시작)
   Promise.race([waitRefresh(), new Promise(r=>setTimeout(r,1500))]).finally(()=>{

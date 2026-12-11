@@ -399,7 +399,6 @@ body.admin .qe-btns .btn{margin:0;max-width:none}
 .j-preview td:nth-child(2){text-align:left;white-space:normal}
 .j-preview tr.top td{color:var(--gold2);font-weight:800}
 .j-flow{display:grid;grid-template-columns:1fr 1fr;gap:8px}.j-flow .btn{margin-top:0}
-.j-flow [data-act=idle]{grid-column:1/-1}
 
 /* ===== 최종 결과(심사 합산) 스크린 ===== */
 .s-final{width:100%;max-width:1560px;display:flex;flex-direction:column;gap:1.2vh;margin-top:.6vh}
@@ -417,6 +416,23 @@ body.admin .qe-btns .btn{margin:0;max-width:none}
 .s-final.dense{gap:.7vh}.s-final.dense .f-row{font-size:3vh;padding:.6vh 1.4vw}.s-final.dense .f-row.first{font-size:3.6vh}
 .s-final.dense2{gap:.4vh}.s-final.dense2 .f-row{font-size:2.5vh;padding:.4vh 1.2vw}.s-final.dense2 .f-row.first{font-size:3vh}
 .f-note{font-size:2.2vh!important;opacity:.8;margin-top:1.6vh}
+
+/* ===== v15-reveal: 점수 없는 순위표(순위·팀·노래만) + 공개 대기 + 공개 애니메이션 ===== */
+.s-final.f-rank .f-row{grid-template-columns:13vh minmax(0,2.2fr) minmax(0,1.3fr);font-size:4.4vh;padding:1.3vh 1.8vw}
+.s-final.f-rank .f-row.f-head{font-size:2.6vh;padding:0 1.8vw}
+.s-final.f-rank.dense .f-row{font-size:3.4vh;padding:.8vh 1.6vw}
+.s-final.f-rank.dense2 .f-row{font-size:2.8vh;padding:.6vh 1.4vw}
+.s-final.f-rank .f-row.first{font-size:5.2vh}
+.s-final.f-rank .f-row .sg{font-size:.72em}
+.f-wait{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1vh;padding:5vh 2vw;
+  border:1px dashed rgba(212,175,94,.5);border-radius:14px;background:rgba(10,18,48,.4);text-align:center}
+.f-wait b{font-size:4.6vh;color:var(--gold2);font-weight:800}
+.f-wait small{font-size:2.6vh;color:var(--cream);opacity:.85}
+@keyframes fpop{0%{transform:scale(.82);opacity:0}60%{transform:scale(1.06);opacity:1}100%{transform:scale(1);opacity:1}}
+.f-row.pop{animation:fpop .55s cubic-bezier(.2,.9,.3,1.2) both}
+@media (prefers-reduced-motion:reduce){.f-row.pop{animation:none}}
+.j-reveal{margin:.6vh 0 0;font-size:1.3rem;color:var(--cream);opacity:.9;line-height:1.45}
+.j-reveal.done{color:var(--gold2);font-weight:700;opacity:1}
 
 /* ===== 우승자(가왕) 스크린 ===== */
 .s-frame.winner{background:radial-gradient(ellipse at 50% 38%,#1f3168 0%,#0d1636 55%,#060b20 100%)}
@@ -499,3 +515,20 @@ body.admin .qe-btns .btn{margin:0;max-width:none}
 @media (max-width:400px){ .card:has(.sc-list){padding:20px 12px} .card:has(.sc-list) .inner{padding:16px 8px} }
 .f-row .pt.av{white-space:nowrap}
 .s-final.f-score .f-row{grid-template-columns:10vh minmax(0,1.7fr) minmax(0,.8fr) 18vh 13vh 13vh 14vh}
+
+/* ===== v15-reveal: 마무리(엔딩 크레딧) 화면 ===== */
+.s-frame.credits{background:radial-gradient(ellipse at 50% 35%,#1b2c60 0%,#0b1330 55%,#05091d 100%)}
+.s-credits{width:100%;max-width:1720px;margin:0 auto;text-align:center;overflow:hidden}
+.cr-head{font-size:2.6vh;letter-spacing:.4vh;color:var(--cream);opacity:.75;margin-bottom:.8vh}
+.cr-title{font-size:6.4vh;font-weight:800;color:var(--gold2);text-shadow:0 0 2.4vh rgba(232,200,119,.45);margin-bottom:2vh}
+.cr-scroll{animation:crUp 62s linear forwards}
+@keyframes crUp{from{transform:translateY(96vh)}to{transform:translateY(-52%)}}
+.cr-cols{display:grid;grid-template-columns:1fr 1fr;gap:0 7vw;align-items:start;padding:0 2vw}
+.cr-col{display:flex;flex-direction:column;gap:2.4vh;padding-top:2vh}
+.cr-item{display:flex;flex-direction:column;gap:.4vh;font-size:3.6vh;font-weight:700;line-height:1.28}
+.cr-col.l .cr-item{align-items:flex-end;text-align:right}
+.cr-col.r .cr-item{align-items:flex-start;text-align:left}
+.cr-item .nm{color:#fff6d0}
+.cr-item .dt{color:var(--gold2);font-size:.82em;font-weight:700;opacity:.92}
+.cr-end{margin:6vh auto 0;max-width:78%;font-size:5.2vh;font-weight:800;color:#fff6d0;text-shadow:0 0 2.6vh rgba(255,215,130,.55);line-height:1.35}
+@media (prefers-reduced-motion:reduce){.cr-scroll{animation:none}}
