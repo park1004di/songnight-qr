@@ -49,7 +49,7 @@ const V = (t, sc) => call('vote', { table: t, scores: Array.isArray(sc) ? sc.joi
 /* 기본 시드는 6팀(2026-12-11 결정). 아래 계산 시나리오는 5팀 기준이라 시드 뒤 5팀으로 맞춘다 */
 function seed5() { call('seedDemo', { pin: PIN }); call('setTeams', { pin: PIN, teams: '김철수(솔로몬 상점가)|박미영(양곤 한인교회 찬양팀)|이동현(플렉스패스 듀오)|최수진(한글학교 엄마합창단)|정대호(해병전우회 김영웅)', songs: '내 사랑 내 고향|하늘을 달리다|아로요|그리움의 약속|아 버지' }); }
 const avgOf = (st, i) => (st.final.find(x => x.i === i) || {}).avg;
-ok('version v16-credits (v15 점수 투표 포함)', call('version').version === 'v16-credits', call('version').version);
+ok('version v16-reveal', call('version').version === 'v16-reveal', call('version').version);
 call('seedDemo', { pin: PIN });
 { const s6 = call('getState', {}); ok('기본 시드 6팀', (s6.teams || []).length === 6, JSON.stringify((s6.teams || []).map(t => t.name)));
   call('setMode', { pin: PIN, mode: 'vote', open: 'true' });
@@ -110,35 +110,37 @@ call('setMode', { pin: PIN, mode: 'result', open: 'true' });
 st = call('getState');
 const F = st.final || [];
 const by = i => F.find(x => x.i === i) || {};
+/* v15-reveal: 화면 응답(getState)에는 점수가 아예 없다. 점수 계산은 관리자 전용 getJudge 미리보기로 확인한다. */
+const JP = () => (call('getJudge', { pin: PIN }).preview) || [];
+const jby = i => JP().find(x => x.i === i) || {};
+ok('결과 모드 응답에 점수 필드 없음(화면·폰에 안 나감)', !('avg' in by(0)) && !('total' in by(0)) && !('judgePts' in by(0)) && !('votePts' in by(0)) && !('voters' in by(0)), Object.keys(by(0)).join(','));
+ok('result 에서 votes = 빈 배열(팀별 평균도 비공개)', JSON.stringify(st.votes) === '[]', JSON.stringify(st.votes));
 // 평균: 팀0 72/8=9, 팀1 56/8=7, 팀2 56/8=7, 팀3 24/8=3, 팀4 12/8=1.5
-ok('팀별 평균 = 점수 합 ÷ 낸 테이블 수', [9, 7, 7, 3, 1.5].every((a, i) => near(by(i).avg, a)) && F.every(x => x.voters === 8), F.map(x => x.i + ':' + x.avg).join(' '));
-ok('result 에서 votes = 팀별 평균', JSON.stringify(st.votes) === '[9,7,7,3,1.5]', JSON.stringify(st.votes));
+ok('팀별 평균 = 점수 합 ÷ 낸 테이블 수(관리자 미리보기)', [9, 7, 7, 3, 1.5].every((a, i) => near(jby(i).avg, a)) && JP().every(x => x.voters === 8), JP().map(x => x.i + ':' + x.avg).join(' '));
 // 50:50 → 투표점수 = 평균÷10×50: 45, 35, 35, 15, 7.5 / 심사 = 30, 40, 0, 45, 35
-ok('팀0 75점 (45 + 30)', near(by(0).votePts, 45) && near(by(0).judgePts, 30) && near(by(0).total, 75), JSON.stringify(by(0)));
-ok('팀1 75점 (35 + 40)', near(by(1).total, 75), JSON.stringify(by(1)));
-ok('팀2 35점(심사 빈 칸=0)', near(by(2).total, 35) && by(2).judge === null, JSON.stringify(by(2)));
-ok('팀3 60점 (15 + 45)', near(by(3).total, 60));
-ok('팀4 42.5점 (7.5 + 35)', near(by(4).total, 42.5), JSON.stringify(by(4)));
-ok('동점 75점이면 심사 높은 팀(1) 앞 · 순위 1,0,3,4,2', F.map(x => x.i).join(',') === '1,0,3,4,2' && F.map(x => x.rank).join(',') === '1,2,3,4,5', F.map(x => x.i + ':' + x.rank + ':' + x.total).join(' '));
-ok('1위가 자동 만점이 아님(만점 대비)', by(0).votePts < 50);
-ok('result 에 weights 50:50·prize', st.weights.vote === 50 && st.weights.judge === 50 && st.prize === '대상 상금 150만 짯');
-ok('final 항목 필드', Object.keys(F[0]).sort().join(',') === 'avg,i,judge,judgePts,rank,song,team,total,votePts,voters', Object.keys(F[0]).sort().join(','));
+ok('팀0 75점 (45 + 30)', near(jby(0).votePts, 45) && near(jby(0).judgePts, 30) && near(jby(0).total, 75), JSON.stringify(jby(0)));
+ok('팀1 75점 (35 + 40)', near(jby(1).total, 75), JSON.stringify(jby(1)));
+ok('팀2 35점(심사 빈 칸=0)', near(jby(2).total, 35) && jby(2).judge === null, JSON.stringify(jby(2)));
+ok('팀3 60점 (15 + 45)', near(jby(3).total, 60));
+ok('팀4 42.5점 (7.5 + 35)', near(jby(4).total, 42.5), JSON.stringify(jby(4)));
+ok('동점 75점이면 심사 높은 팀(1) 앞 · 순위 1,0,3,4,2', JP().map(x => x.i).join(',') === '1,0,3,4,2' && JP().map(x => x.rank).join(',') === '1,2,3,4,5', JP().map(x => x.i + ':' + x.rank + ':' + x.total).join(' '));
+ok('1위가 자동 만점이 아님(만점 대비)', jby(0).votePts < 50);
+ok('result 에 prize 만 있고 weights 없음', st.prize === '대상 상금 150만 짯' && !('weights' in st), Object.keys(st).join(','));
+ok('final 항목 필드 = 순위·팀명·노래만', F.length === 0 || Object.keys(F[0]).sort().join(',') === 'rank,song,team', Object.keys(F[0] || {}).join(','));
 // 비율 70:30 → 투표 = 평균×7: 63, 49, 49, 21, 10.5 / 심사 = 18, 24, 0, 27, 21
 call('setJudgeScores', { pin: PIN, voteWeight: 70 });
-st = call('getState');
-const b7 = i => st.final.find(x => x.i === i);
+const b7 = i => JP().find(x => x.i === i);
 ok('70:30 팀0 81점', near(b7(0).total, 81), JSON.stringify(b7(0)));
 ok('70:30 팀1 73점', near(b7(1).total, 73));
 ok('70:30 팀4 31.5점', near(b7(4).total, 31.5));
-ok('70:30 순위 0,1,2,3,4 (49·48·31.5)', st.final.map(x => x.i).join(',') === '0,1,2,3,4', st.final.map(x => x.i + ':' + x.total).join(' '));
-ok('70:30 weights', st.weights.vote === 70 && st.weights.judge === 30);
+ok('70:30 순위 0,1,2,3,4 (49·48·31.5)', JP().map(x => x.i).join(',') === '0,1,2,3,4', JP().map(x => x.i + ':' + x.total).join(' '));
+ok('70:30 weights(관리자)', call('getJudge', { pin: PIN }).judge.weights.vote === 70 && call('getJudge', { pin: PIN }).judge.weights.judge === 30);
 // 반올림: 평균 7.33.. → 소수 둘째 자리, 투표점수는 그 값 기준
 seed5();
 call('setMode', { pin: PIN, mode: 'vote', open: 'true' });
 V(1, [7, 1, 1, 1, 1]); V(2, [7, 1, 1, 1, 1]); V(3, [8, 1, 1, 1, 1]);
 call('setMode', { pin: PIN, mode: 'result', open: 'true' });
-st = call('getState');
-ok('평균 22÷3 = 7.33 · 투표점수 36.7', near(avgOf(st, 0), 7.33) && near(st.final.find(x => x.i === 0).votePts, 36.7), JSON.stringify(st.final.find(x => x.i === 0)));
+ok('평균 22÷3 = 7.33 · 투표점수 36.7', near(JP().find(x => x.i === 0).avg, 7.33) && near(JP().find(x => x.i === 0).votePts, 36.7), JSON.stringify(JP().find(x => x.i === 0)));
 // 공동 1위: 같은 평균·같은 심사
 seed5();
 call('setMode', { pin: PIN, mode: 'vote', open: 'true' });
@@ -147,13 +149,14 @@ call('setJudgeScores', { pin: PIN, scores: [80, 80, 60, 0, 0] });
 call('setMode', { pin: PIN, mode: 'winner', open: 'true' });
 st = call('getState');
 ok('winner 모드에도 final', Array.isArray(st.final) && st.mode === 'winner');
-ok('공동 1위(팀0·팀1 82.5점) 다음은 3위', st.final[0].rank === 1 && st.final[1].rank === 1 && st.final[2].rank === 3 && near(st.final[0].total, 82.5), st.final.map(x => x.i + ':' + x.total + ':' + x.rank).join(' '));
+ok('winner 응답에는 1위 팀만(점수 없음)', st.final.length >= 1 && st.final.every(x => Object.keys(x).sort().join(',') === 'rank,song,team'), st.final.map(x => Object.keys(x).join(',')).join('|'));
+ok('공동 1위(팀0·팀1 82.5점) 다음은 3위(관리자 미리보기)', JP()[0].rank === 1 && JP()[1].rank === 1 && JP()[2].rank === 3 && near(JP()[0].total, 82.5), JP().map(x => x.i + ':' + x.total + ':' + x.rank).join(' '));
 // 표 0개
 seed5();
 call('setJudgeScores', { pin: PIN, scores: [100, 50, 0, 0, 0] });
 call('setMode', { pin: PIN, mode: 'result', open: 'true' });
 st = call('getState');
-ok('표 0개면 투표점수 모두 0 · 평균 0 · voters 0', st.final.every(x => x.votePts === 0 && x.avg === 0 && x.voters === 0) && near(st.final[0].total, 50));
+ok('표 0개면 투표점수 모두 0 · 평균 0 · voters 0(관리자)', JP().every(x => x.votePts === 0 && x.avg === 0 && x.voters === 0) && near(JP()[0].total, 50), JP().map(x => x.i + ':' + x.votePts).join(' '));
 // 시트에서 미러 복원(배포 직후)
 seed5();
 call('setMode', { pin: PIN, mode: 'vote', open: 'true' });
@@ -161,13 +164,13 @@ V(1, [10, 9, 8, 7, 6]); V(2, [6, 7, 8, 9, 10]);
 propStore.delete('SN_MIRROR_V'); propStore.delete('SN_INIT'); cacheStore.clear();
 call('setMode', { pin: PIN, mode: 'result', open: 'true' });
 st = call('getState');
-ok('시트에서 미러 복원해도 평균 같음(8,8,8,8,8)', JSON.stringify(st.votes) === '[8,8,8,8,8]' && st.voteCount === 2, JSON.stringify(st.votes));
+ok('시트에서 미러 복원해도 평균 같음(8,8,8,8,8)(관리자)', JP().map(x => x.avg).join(',') === '8,8,8,8,8' && st.voteCount === 2, JP().map(x => x.avg).join(','));
 call('setMode', { pin: PIN, mode: 'vote', open: 'true' });
 ok('복원 뒤에도 중복 거부', V(1, [1, 1, 1, 1, 1]).error === 'already voted');
 // selftest
 let t = call('selftest');
-ok('selftest 모두 통과 · v16-credits', t.ok === true && t.version === 'v16-credits' && t.passed === t.total, t.passed + '/' + t.total + ' ' + JSON.stringify(t.checks.filter(c => !c.ok)));
-ok('selftest 12개 점검(점수 형식·후원자 영상 포함)', t.total === 12 && t.checks.some(c => /점수 투표 형식/.test(c.name) && c.ok), t.total);
+ok('selftest 모두 통과 · v16-reveal', t.ok === true && t.version === 'v16-reveal' && t.passed === t.total, t.passed + '/' + t.total + ' ' + JSON.stringify(t.checks.filter(c => !c.ok)));
+ok('selftest 14개 점검(점수 형식·공개 단계·점수 비노출·후원자 영상 포함)', t.total === 14 && t.checks.some(c => /점수 투표 형식/.test(c.name) && c.ok) && t.checks.some(c => /공개 단계/.test(c.name) && c.ok) && t.checks.some(c => /점수 없음/.test(c.name) && c.ok) && t.checks.some(c => /후원자 영상/.test(c.name) && c.ok), t.total);
 // 옛 1표 기록이 남아 있으면 selftest 가 알려 준다
 sheet('votes').rows.push([new Date(), 9, 2]);
 propStore.delete('SN_MIRROR_V'); propStore.delete('SN_INIT'); cacheStore.clear();
@@ -176,7 +179,7 @@ const fmt = t.checks.find(c => /점수 투표 형식/.test(c.name));
 ok('옛 1표 기록이 섞이면 selftest 경고', fmt && fmt.ok === false && /9/.test(fmt.detail), JSON.stringify(fmt));
 call('setMode', { pin: PIN, mode: 'result', open: 'true' });
 st = call('getState');
-ok('옛 1표 기록은 평균 계산에서 빠짐', JSON.stringify(st.votes) === '[8,8,8,8,8]', JSON.stringify(st.votes));
+ok('옛 1표 기록은 평균 계산에서 빠짐', JP().map(x => x.avg).join(',') === '8,8,8,8,8', JP().map(x => x.avg).join(','));
 // 초기화: votes 시트 머리글까지 새로
 seed5();
 ok('초기화하면 votes 시트 = 머리글(scores)만', sheet('votes').rows.length === 1 && sheet('votes').rows[0][2] === 'scores');
@@ -197,7 +200,7 @@ ok('팀 4개로 늘리면 빈 칸 추가', g0.judge.scores.length === 4 && g0.ju
 ok('부상 문구 변경 저장', g0.judge.prize === '대한항공 왕복 항공권 2매');
 call('setMode', { pin: PIN, mode: 'result', open: 'true' });
 st = call('getState');
-ok('팀 늘린 뒤 새 팀은 voters 0 · 기존 팀 평균 유지', st.final.find(x => x.i === 3).voters === 0 && near(st.final.find(x => x.i === 2).avg, 7), JSON.stringify(st.final.map(x => [x.i, x.avg, x.voters])));
+ok('팀 늘린 뒤 새 팀은 voters 0 · 기존 팀 평균 유지(관리자)', JP().find(x => x.i === 3).voters === 0 && near(JP().find(x => x.i === 2).avg, 7), JP().map(x => [x.i, x.avg, x.voters]).join('|'));
 // v14 회귀: 퀴즈 받는 중 정답 비공개
 seed5();
 call('askQuestion', { pin: PIN, qid: 'q1' });

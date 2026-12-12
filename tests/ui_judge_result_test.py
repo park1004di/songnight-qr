@@ -6,8 +6,8 @@ from playwright.sync_api import sync_playwright
 B = os.environ.get('SN_BASE', 'http://127.0.0.1:8787/')
 SHOTS = os.environ.get('SN_SHOTS', '')
 errs = []
-def chk(cond, msg):
-    print(('PASS ' if cond else 'FAIL ') + msg)
+def chk(cond, msg, extra=None):
+    print(('PASS ' if cond else 'FAIL ') + msg + ((' — ' + str(extra)) if (extra and not cond) else ''))
     if not cond: errs.append(msg)
 def api(action, **kw):
     q = urllib.parse.urlencode(dict(action=action, **kw))
@@ -103,26 +103,31 @@ with sync_playwright() as p:
     # 4) 결과 공개 (빈 팀 확인 창 1회)
     dialogs.clear()
     adm.click('[data-testid=act-result-reveal]')
-    chk(any('비어 있는 팀' in d and '3번' in d for d in dialogs), '빈 팀 있으면 결과 공개 전 확인 창')
+    adm.wait_for_timeout(1500)   # 상태 확인(서버 1회 호출) 뒤에야 확인 창이 뜬다
+    chk(any('비어 있는 팀' in d and '3번' in d for d in dialogs), '빈 팀 있으면 결과 공개 전 확인 창', dialogs)
     chk(kind(scr, 'result'), '스크린 결과 화면')
     scr.wait_for_selector('[data-testid=screen-final]', timeout=8000)
-    exp = expect_final(None, 50, scores, counts)
+    # ★ v15-score 화면 규칙: 공개 응답·스크린에는 순위·팀명·노래만. 점수(평균·투표점수·심사점수·합계)는 안 나온다.
     st = api('getState')
-    got = [(x['i'], x['rank'], x['total']) for x in st['final']]
+    chk(st['reveal']['revealCount'] == 3, '5팀이면 공개는 3위까지 3단계', json.dumps(st.get('reveal'), ensure_ascii=False))
+    chk(scr.locator('[data-testid=final-row]').count() == 0, '결과 공개 직후 순위표 0행')
+    chk(all(k not in json.dumps(st.get('final') or []) for k in ('total', 'votePts', 'judgePts', 'avg', 'voters')), '공개 응답에 점수 필드 없음')
+    # ★ 합계 검증은 '관리자 미리보기'(내부 서류 경로)에서 한다 — 화면엔 절대 없다.
+    exp = expect_final(None, 50, scores, counts)
+    j = api('getJudge', pin='1226')
     want = [(x['i'], x['rank'], x['tot']) for x in exp]
-    chk(got == want, f'서버 순위·합계 = 따로 계산한 값 {want} (실제 {got})')
+    got = [(q['i'], q['rank'], q['total']) for q in j['preview']]
+    chk(got == want, f'관리자 미리보기 순위·합계 = 따로 계산한 값 {want} (실제 {got})')
+    for _ in range(3):
+        adm.click('[data-testid=act-reveal-next]')
+        adm.wait_for_timeout(1100)
     rows = scr.locator('[data-testid=final-row]')
-    chk(rows.count() == 5, '스크린 순위표 5줄')
-    first = rows.nth(0).inner_text()
-    # 팀0: 45 + 35 = 80 / 팀1: 37.5 + 45 = 82.5 → 1위는 팀1(박미영)
-    chk('박미영' in first and '★ 7.50' in first and '37.5' in first and '45.0' in first and '82.5' in first, f'1위 줄: 박미영·평균 ★ 7.50·투표 37.5·심사 45.0·합계 82.5 ({first!r})')
-    chk('first' in (rows.nth(0).get_attribute('class') or ''), '1위 강조')
-    chk('80.0' in rows.nth(1).inner_text() and '★ 9.00' in rows.nth(1).inner_text(), '2위 김철수 80.0점(평균 9.00 → 45.0 + 35.0)')
-    chk('평균 ★' in scr.inner_text('.f-head'), '결과표 머리글에 평균 ★ 열')
-    chk('4개 테이블 참여' in scr.inner_text('#sSub') and '평균 점수 ÷ 10' in scr.inner_text('#sSub'), '결과표 아래 공식(평균 ÷ 10)')
-    chk(adm.locator('[data-testid=judge-preview-row]').nth(0).inner_text().count('★') == 1, '관리자 미리 보기에 평균 ★')
-    head = scr.inner_text('.f-head')
-    chk('투표 (50%)' in head and '심사 (50%)' in head, '열 머리글에 현재 비율 50/50')
+    chk(rows.count() == 3, '3위까지 공개 → 순위표 3행')
+    body = scr.inner_text('body')
+    chk('투표점수' not in body and '심사점수' not in body and '합계' not in body, '결과 화면에 점수 없음')
+    chk('박미영' not in body and '김철수' not in body, '결과 화면에 1위·2위 없음(대상 화면에서만)', body[:150])
+    chk('공개된 순위' in scr.inner_text('#sSub'), '결과표 아래 공개 진행 안내')
+    chk(adm.locator('[data-testid=judge-preview-row]').nth(0).inner_text().count('★') == 1, '관리자 미리 보기에 평균 ★ (관리자 전용)')
     gst.wait_for_function("()=>document.body.innerText.includes('결과 발표 중')", timeout=9000)
     chk(True, '참석자 폰: 결과 발표 중')
     if SHOTS: scr.wait_for_timeout(600); scr.screenshot(path=f'{SHOTS}/screen_result.png')
@@ -134,19 +139,25 @@ with sync_playwright() as p:
     chk('× 70' in adm.inner_text('[data-testid=judge-formula]'), '공식 설명도 70/30')
     adm.click('[data-testid=judge-save]')
     adm.wait_for_function("()=>document.querySelector('[data-testid=judge-msg]').textContent.includes('투표 70%')", timeout=8000)
-    scr.wait_for_function("()=>{const h=document.querySelector('.f-head');return h&&h.innerText.includes('70%')}", timeout=9000)
-    st = api('getState')
     exp = expect_final(None, 70, scores, counts)
-    got = [(x['i'], x['rank'], x['total']) for x in st['final']]
+    j = api('getJudge', pin='1226')
     want = [(x['i'], x['rank'], x['tot']) for x in exp]
-    chk(got == want, f'70:30 순위·합계 {want} (실제 {got})')
+    got = [(q['i'], q['rank'], q['total']) for q in j['preview']]
+    chk(got == want, f'70:30 관리자 미리보기 합계 {want} (실제 {got})')
     # 70:30 팀0: 63 + 21 = 84 / 팀1: 52.5 + 27 = 79.5
-    chk('84.0' in scr.locator('[data-testid=final-row]').nth(0).inner_text(), '70:30 스크린 1위 84.0점(김철수)')
-    # 다시 50:50
+    chk(any(abs(q['total'] - 84.0) < 0.01 for q in j['preview']), '70:30 김철수 84.0점(관리자 미리보기)')
+    scr.wait_for_timeout(1200)
+    body = scr.inner_text('body')
+    chk('84.0' not in body and '투표점수' not in body, '비율 바꿔도 화면에 점수 없음')
+    # 다시 50:50 (저장하면 공개 단계가 0으로 초기화된다 → 다시 3위까지 공개)
     adm.fill('[data-testid=judge-judge-weight]', '50'); adm.dispatch_event('[data-testid=judge-judge-weight]', 'input')
     chk(adm.input_value('[data-testid=judge-vote-weight]') == '50', '심사 50 입력 → 투표 50 자동')
     adm.click('[data-testid=judge-save]')
     adm.wait_for_function("()=>document.querySelector('[data-testid=judge-msg]').textContent.includes('투표 50%')", timeout=8000)
+    for _ in range(3):
+        adm.click('[data-testid=act-reveal-next]')
+        adm.wait_for_timeout(1100)
+    chk(api('getState')['reveal']['targetReady'] is True, '3위 공개 완료 → 대상 발표 가능 상태')
 
     # 6) 우승자 화면
     adm.wait_for_timeout(5600)
@@ -181,10 +192,11 @@ with sync_playwright() as p:
     chk('공동 가왕' in wt and '김철수' in wt and '박미영' in wt, '공동 1위 두 명 모두 표시')
     chk('꽃다발' in scr.inner_text('[data-testid=winner-prize]'), '바꾼 부상 문구 반영')
     st = api('getState')
-    chk([x['rank'] for x in st['final']][:3] == [1, 1, 3], '공동 1위 다음은 3위')
+    chk([x['rank'] for x in st['final']] == [1, 1], '대상(우승자) 응답에는 1위(공동)만 — 3위 없음')
     api('setMode', pin='1226', mode='result', open='true')
     scr.wait_for_selector('[data-testid=screen-final]', timeout=9000)
-    chk(scr.locator('.f-row.first').count() == 2, '결과 화면 공동 1위 둘 다 강조')
+    # ★ 결과 화면에는 1위가 안 나온다(순차 공개는 3위까지) → '결과 화면 공동 1위 둘 다 강조' 는 대상 화면에서만 성립
+    chk(scr.locator('.f-row.first').count() == 0, '결과 화면에는 1위 강조 없음(공개 0단계)')
     api('setMode', pin='1226', mode='idle', open='false')
     b.close()
 

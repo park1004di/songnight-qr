@@ -47,7 +47,7 @@ const EXP = JSON.parse(fs.readFileSync(path.join(ROOT, 'tests/fixtures/credits-e
 const SAMPLE = fs.readFileSync(path.join(ROOT, 'tests/fixtures/credits-sample.txt'), 'utf8');
 const CP = require(path.join(ROOT, 'credits-parse.js'));
 console.log('파일: ' + SRC);
-ok('version v16-credits', call('version').version === 'v16-credits', call('version').version);
+ok('version v16-reveal', call('version').version === 'v16-reveal', call('version').version);
 /* 서버에 넣은 해석기가 credits-parse.js 와 같은 코드인지 (두 곳이 어긋나면 미리보기와 스크린이 달라진다) */
 { const s = fs.readFileSync(SRC, 'utf8'), c = fs.readFileSync(path.join(ROOT, 'credits-parse.js'), 'utf8');
   const cut = t => t.slice(t.indexOf('function parseCredits'), t.indexOf('function creditsView')).trim();
@@ -104,7 +104,7 @@ ok('seedDemo(초기화)해도 후원자 명단 유지', gc.saved === true && gc.
 ok('seedDemo 뒤 모드는 대기', call('getState').mode === 'idle');
 // selftest
 const t = call('selftest', { pin: PIN });
-ok('selftest 모두 통과 · 후원자 영상 항목 포함', t.ok === true && t.version === 'v16-credits' && t.checks.some(c => /후원자 영상/.test(c.name) && c.ok), JSON.stringify(t.checks.filter(c => !c.ok || /후원자/.test(c.name))));
+ok('selftest 모두 통과 · 후원자 영상 항목 포함', t.ok === true && t.version === 'v16-reveal' && t.checks.some(c => /후원자 영상/.test(c.name) && c.ok), JSON.stringify(t.checks.filter(c => !c.ok || /후원자/.test(c.name))));
 call('setMode', { pin: PIN, mode: 'credits', open: 'false', loop: 'false' });
 ok('selftest: 영상 재생 중에도 통과', call('selftest', { pin: PIN }).ok === true);
 ok('락 안에서 실행(중첩 없음)', maxDepth <= 1, 'maxDepth=' + maxDepth);
