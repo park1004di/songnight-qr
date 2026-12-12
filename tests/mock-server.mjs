@@ -14,7 +14,7 @@ const CP = (()=>{ const m={exports:{}}; new Function('module', fs.readFileSync(p
 let crOld=false, crNoStart=false;
 function seed(){
   S={mode:'idle_closed',question:'',pin:'1226',teams:'김철수(솔로몬 상점가)|박미영(양곤 한인교회 찬양팀)|이동현(플렉스패스 듀오)|최수진(한글학교 엄마합창단)|정대호(해병전우회 김영웅)|한지우(양곤 직장인 밴드)',songs:'내 사랑 내 고향|하늘을 달리다|아로요|그리움의 약속|아 버지|붉은 노을',highlightTeam:''};
-  votes=[]; quiz=[]; J={scores:[],vw:50,prize:''}; CR={saved:null,loop:false,startedAt:0};
+  votes=[]; quiz=[]; J={scores:[],vw:50,prize:''}; CR={saved:CR?CR.saved:null,loop:false,startedAt:0};   // 명단(saved)은 초기화해도 유지 — 실서버 v16 과 같게
   questions=[['q1',1,'mc','미얀마의 옛 수도는 양곤 — 현재 수도는 어디인가요?','양곤|만달레이|바간|네피도',3,'네피도 — 현재 미얀마의 수도예요. 한때 수도였던 곳은 양곤입니다.'],['q2',2,'mc','한국의 설날에 먹는 대표 음식은?','떡국|김치찌개|삼계탕|팥죽',0,'떡국'],['q3',3,'dt','미얀마어로 "감사합니다"는?','','체주팅바데','체주팅바데'],['q4',4,'mc','"밍갈라바"의 뜻은?','안녕하세요|감사합니다|죄송합니다|잘자요',0,'안녕하세요'],['q5',5,'dt','대상 상품은?','','항공권','대한항공 왕복 항공권'],['q6',6,'dt','한국과 미얀마의 시차는?','','2시간 30분','2시간 30분'],['q7',7,'mc','송년회 호텔 이름은?','세던나|롯데호텔|챠트리움|인야호텔',1,'롯데호텔']];
 }
 seed(); pws={}; for(let n=1;n<=40;n++) pws[n]=String(1000+n*7);

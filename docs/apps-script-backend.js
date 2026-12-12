@@ -1,5 +1,13 @@
 // ============================================================
-// 2026 송년회 QR 시스템 백엔드 — 표기 v15
+// 2026 송년회 QR 시스템 백엔드 — 표기 v16-credits
+//   v16-credits = v15-score + 후원자 영상(엔딩 크레딧)
+//     setCredits (관리자 PIN, 락) — heading(제목)·title(소제목)·credits(명단 원문, 한 줄 한 분)·end(마지막 인사)·speed(slow|normal|fast) 저장.
+//       원문은 그대로 SN_CREDITS 속성에 보관(관리자가 다시 열면 그대로 보임). 번호·'이름 - 내용' 해석은 서버가 한다(parseCredits).
+//       옛 이름(subtitle·list·closing)도 받는다. 명단은 seedDemo(초기화)로 지워지지 않는다.
+//     getCredits (관리자 PIN) — 저장한 원문(없으면 기본 29곳).
+//     setMode mode:'credits' + loop(true=반복, false=마무리 1회 후 마지막 인사에서 정지) → 시작 시각 startedAt(ms) 기록.
+//     getState 는 mode 가 credits 일 때만 credits:{heading,title,items:[{name,detail}],end,loop,speed,startedAt} 를 내려 준다.
+//       스크린은 startedAt 기준으로 위치를 계산해 여러 스크린이 같은 곳을 보여 주고, 폴링으로 다시 받아도 처음부터 다시 시작하지 않는다.
 //   v15 = v14 + 가왕전 투표를 '테이블당 1팀 1표'에서 '팀마다 1~10점'으로 변경
 //     vote 는 scores:[s1..sN] (정수 1~10, 팀 수와 같은 길이, 모든 팀 필수)만 받는다.
 //       옛 형식(team 하나)은 거부(error 'old format') — 옛 화면이 남아 있으면 표가 섞이지 않게.
@@ -99,6 +107,8 @@ function doGet(e) {
       case 'moveQuestion': return json(withLock(() => moveQuestion(body)));     // 문제 순서 한 칸 이동
       case 'setJudgeScores': return json(withLock(() => setJudgeScores(body))); // 심사 점수·비율·부상 저장
       case 'getJudge': return json(getJudge(body));                              // 관리자 전용 조회·미리 계산
+      case 'setCredits': return json(withLock(() => setCredits(body)));         // 후원자 영상 내용 저장
+      case 'getCredits': return json(getCredits(body));                          // 관리자 전용: 저장한 원문
       case 'version': return json(versionInfo());   // 배포 확인용 표기
       case 'selftest': return json(selftest(body)); // 배포 직후 1회 점검(데이터 무변경)
       default: return json({ ok: true, mode: 'ready' });
@@ -119,7 +129,7 @@ function versionInfo() {
     deployedAt = props().getProperty('SN_DEPLOYED_AT');
     if (!deployedAt) { deployedAt = String(Date.now()); props().setProperty('SN_DEPLOYED_AT', deployedAt); }
   } catch (x) { }
-  return { ok: true, version: 'v15-score', deployedAt: deployedAt };
+  return { ok: true, version: 'v16-credits', deployedAt: deployedAt };
 }
 function selftest(b) {
   const checks = [];
@@ -191,6 +201,15 @@ function selftest(b) {
     if (!closed && list.length) throw new Error('받는 중에 답안이 내려갔습니다(' + list.length + '건)');
     return closed ? (list.length + '건 공개') : '공개 대기 · 빈 배열';
   });
+  chk('후원자 영상(v16)', function () {
+    const c = creditsRaw(propsAll());
+    const v = creditsView(c);
+    if (!v.items.length) throw new Error('후원자 목록이 비어 있습니다');
+    const st = getState();
+    if (st.mode === 'credits' && !(st.credits && st.credits.items && st.credits.items.length)) throw new Error('영상 모드인데 getState 에 목록이 없습니다');
+    if (st.mode !== 'credits' && st.credits) throw new Error('영상 모드가 아닌데 credits 가 내려갔습니다');
+    return v.items.length + '곳' + (c.saved ? '(저장본)' : '(기본)') + (st.mode === 'credits' ? (st.credits.loop ? ' · 반복 재생 중' : ' · 마무리 재생 중') : '');
+  });
   chk('캐시 왕복', function () {
     cache().put('SN_SELFTEST', '1', 60);
     const v = cache().get('SN_SELFTEST');
@@ -207,7 +226,7 @@ function selftest(b) {
   const avg = Math.round(samples.reduce(function (x, y) { return x + y; }, 0) / samples.length);
   const bad = checks.filter(function (c) { return !c.ok; });
   return {
-    ok: bad.length === 0, version: 'v15-score', ts: Date.now(),
+    ok: bad.length === 0, version: 'v16-credits', ts: Date.now(),
     passed: checks.length - bad.length, total: checks.length,
     readMsAvg: avg, totalMs: Date.now() - t0,
     mode: String(stateMap().mode || 'idle_closed'),
@@ -428,6 +447,12 @@ function buildView() {
     view.weights = { vote: vw, judge: 100 - vw };
     view.prize = judgePrize(m);
   }
+  /* 후원자 영상: credits 모드일 때만 내용을 싣는다(평소 응답 크기는 그대로) */
+  if (parts[0] === 'credits') {
+    const cr = creditsRaw(all), cv = creditsView(cr);
+    view.credits = { heading: cv.heading, title: cv.title, items: cv.items, end: cv.end,
+      loop: !!m.creditsLoop, speed: cr.speed, startedAt: Number(m.creditsStartedAt || 0) };
+  }
   try { cache().put(VIEW_KEY, JSON.stringify(view), VIEW_TTL); } catch (x) { /* 캐시 실패는 무시 */ }
   return view;
 }
@@ -510,7 +535,15 @@ function setMode(b) {
   if (String(b.pin) !== String(getPinValue())) return { ok: false, error: 'auth' };
   const ov = String(b.open).toLowerCase();
   const key = String(b.mode) + (ov === 'true' || ov === '1' || ov === 'yes' ? '_open' : '_closed');
-  setState('mode', key);
+  const m = stateMap();
+  m.mode = key;
+  if (String(b.mode) === 'credits') {
+    /* 반복 여부: loop 값이 있으면 그것, 없으면 open(=반복) — 누를 때마다 처음부터(시작 시각 새로 기록) */
+    const lv = (b.loop === undefined || b.loop === null || b.loop === '') ? ov : String(b.loop).toLowerCase();
+    m.creditsLoop = (lv === 'true' || lv === '1' || lv === 'yes');
+    m.creditsStartedAt = Date.now();
+  }
+  propSet('SN_STATE', JSON.stringify(m));
   refreshView();
   return { ok: true, mode: key };
 }
@@ -920,4 +953,114 @@ function judgeInfo(m, saved) {
     preview = computeFinal(teams.map((t, i) => ({ name: t, song: songs[i] || '' })), scoreAgg(mirrorV(), teams.length), scores, vw);
   }
   return { ok: true, saved: !!saved, judge: { scores: scores, weights: { vote: vw, judge: 100 - vw }, prize: judgePrize(m) }, preview: preview };
+}
+
+/* ---------- 후원자 영상(엔딩 크레딧) — v16 ---------- */
+const CREDITS_MAX_BYTES = 8000;   // 스크립트 속성 한 칸 한도(9KB) 안
+function creditsRaw(all) {
+  const c = propJsonFrom(all || propsAll(), 'SN_CREDITS', null);
+  const d = CREDITS_DEFAULT;
+  if (!c || typeof c !== 'object') return { heading: d.heading, title: d.title, credits: d.credits, end: d.end, speed: 'normal', saved: false };
+  return { heading: c.heading || d.heading, title: c.title || d.title, credits: (c.credits === undefined || c.credits === null) ? d.credits : String(c.credits),
+    end: c.end || d.end, speed: CREDITS_SPEEDS.indexOf(c.speed) >= 0 ? c.speed : 'normal', saved: true };
+}
+const CREDITS_SPEEDS = ['slow', 'normal', 'fast'];
+function creditsOne(v, max) { return String(v === undefined || v === null ? '' : v).replace(/[\r\n\t]+/g, ' ').trim().slice(0, max); }
+function setCredits(b) {
+  ensureInit();
+  if (String(b.pin) !== String(getPinValue())) return { ok: false, error: 'auth' };
+  /* 이름 두 벌을 받는다: 화면(heading·title·credits·end) / 옛 안(title=제목·subtitle=소제목·list·closing) */
+  const newNames = b.heading !== undefined;
+  const raw = String((b.credits !== undefined && b.credits !== null) ? b.credits : (b.list || '')).replace(/\r\n?/g, '\n');
+  if (!parseCredits(raw).items.length) return { ok: false, error: '후원자 목록이 비어 있습니다' };
+  const sp = String(b.speed || '');
+  const c = {
+    heading: creditsOne(newNames ? b.heading : b.title, 60),
+    title: creditsOne(newNames ? b.title : b.subtitle, 60),
+    credits: raw,
+    end: String((b.end !== undefined && b.end !== null) ? b.end : (b.closing || '')).replace(/\r\n?/g, '\n').trim().slice(0, 200),
+    speed: CREDITS_SPEEDS.indexOf(sp) >= 0 ? sp : 'normal',
+    savedAt: Date.now()
+  };
+  const txt = JSON.stringify(c);
+  if (unescape(encodeURIComponent(txt)).length > CREDITS_MAX_BYTES) return { ok: false, error: '후원자 목록이 너무 깁니다(줄여 주세요)' };
+  propSet('SN_CREDITS', txt);
+  const m = stateMap();
+  if (String(m.mode || '').indexOf('credits') === 0) { m.creditsStartedAt = Date.now(); propSet('SN_STATE', JSON.stringify(m)); }   // 틀어 둔 중이면 새 내용으로 처음부터
+  refreshView();
+  return { ok: true, saved: true, count: creditsView(c).items.length };
+}
+function getCredits(b) {
+  ensureInit();
+  if (String(b.pin) !== String(getPinValue())) return { ok: false, error: 'auth' };
+  const c = creditsRaw();
+  return { ok: true, heading: c.heading, title: c.title, credits: c.credits, end: c.end, speed: c.speed, saved: c.saved, count: creditsView(c).items.length };
+}
+/* ▼ 아래 줄 해석기·기본 내용은 저장소의 credits-parse.js 와 같은 코드입니다(화면 미리보기와 결과가 같도록). 고칠 때는 두 곳을 함께. */
+function parseCredits(raw) {
+  var lines = String(raw || '').replace(/\r\n?/g, '\n').split('\n');
+  var out = { title: '', subtitle: '', items: [] };
+  var NUM = /^\s*\d+\s*[.)]\s*/;
+  var rows = [];
+  for (var i = 0; i < lines.length; i++) {
+    var orig = lines[i].replace(/\\/g, '');           // 채팅 복사 때 붙는 '1\.' 의 \ 제거
+    var t = orig.trim();
+    if (!t) continue;
+    if (!rows.length && !out.items.length) {
+      var m = t.match(/^\[(.+)\]$/);
+      if (m && !out.title) { out.title = m[1].trim(); continue; }
+      if (/❤|♥|함께해/.test(t) && !out.subtitle && !NUM.test(t)) { out.subtitle = t; continue; }
+    }
+    rows.push({ text: t, num: NUM.test(t), indent: /^\s/.test(orig) });
+  }
+  var numbered = false;
+  for (var j = 0; j < rows.length; j++) if (rows[j].num) { numbered = true; break; }
+  var cur = null;
+  for (var k = 0; k < rows.length; k++) {
+    var r = rows[k];
+    var cont = cur && (r.indent || (numbered && !r.num));
+    if (cont) {
+      cur.detail = cur.detail ? cur.detail + ' ' + r.text : r.text;
+      continue;
+    }
+    cur = splitCredit(r.text.replace(NUM, ''));
+    out.items.push(cur);
+  }
+  return out;
+}
+function splitCredit(s) {
+  s = s.trim();
+  var m;
+  // 1) 구분자: 양쪽 중 한쪽이라도 띄운 '-', 또는 ':', 또는 숫자 바로 앞 '-'  (김진란-유진 같은 이름 속 '-'는 그대로)
+  m = s.match(/^(.*?)(?:\s+-\s*|\s*-\s+|\s*:\s*|-(?=\s*\d))(.+)$/);
+  if (m && m[1].trim()) return { name: m[1].trim(), detail: m[2].trim() };
+  // 2) 직함 뒤에서 나누기: '... 대표 200만짯', '(서동재 대표) 100만짯'
+  m = s.match(/^(.*?(?:^|\s|\()(?:대표|회장|부회장|이사|법인장|원장|지점장)\)?)\s+(.+)$/);
+  if (m) return { name: m[1].trim(), detail: m[2].trim() };
+  // 3) 끝의 금액: '양곤시니어클럽 200만짯'
+  m = s.match(/^(.+?)\s+(\d[\d,.]*\s*만\s*\S*.*)$/);
+  if (m) return { name: m[1].trim(), detail: m[2].trim() };
+  return { name: s, detail: '' };
+}
+
+/* 기본 내용(대표님이 보내 주신 29곳, 번호 뺀 상태). 서버에 저장한 값이 없거나 옛 서버일 때 쓴다. */
+var CREDITS_DEFAULT = {
+  heading: '2026 미얀마 한인회 송년의 밤',
+  title: '❤️함께해주시는 분들❤️',
+  credits: "한인회 서원호 회장 - 대한항공 서울 왕복 티켓 1매\n서호그룹 서원호 회장 -  1,000만 짯\n수랏간 한식당- 200만짯\n지니투어 박찬수 대표 -200만짯\n봉제협회 - 300만짯\n한인회 김원석 부회장 -200만짯\n파도골프 & Gym 강철승 대표 - 마스크 1000장\nKHM 강인식 회장 -500만짯\n한인회 조영철 부회장-100만짯\n미얀스타 정동진 회장 - 500만짯\nJBJ GLOBAL 정분자 회장 - 고급이불 10개(400만짯 상당)\n로얄 KTV 최장훈 대표 로얄 노래방 사용권 10만짯 쿠폰 10장\n김진란-유진(톱테이 대표): 김치 400인분\n다문화 가족 협회-300만짯\n리얼스타 이수원 대표\n     협찬 200만쨧\n그린가멘 이한철 이사\n     협찬 100 만짯\n파리지엥 박구영 대표 200만짯\n요진미얀마 황성택 법인장 100만짯\n양곤시니어클럽 200만짯\nGENIWAVE 법무회계 김천환 100만짯\n민주평통 (지회장 전종민) 100만짯\n골든메모리 (서동재 대표) 100만짯\n코코야자 (서동재 대표) 100만짯\n나디아퍼시픽 신길원 대표 500만짯\n더테이블 김민석 대표-200만짯\n롯데호텔 - 숙박권1매(레이크뷰,2인조식포함)/주말 시푸드뷔페 1매(2인용)/주중 뷔페1매(2인용)\n제이랜드 홍석철 대표 - 200만짯\n채움 한은희 대표-100만짯\n라온 미얀마 강연희 대표-100만짯",
+  end: '올해 한 해 수고 많으셨습니다. 감사합니다.',
+  seconds: 0
+};
+/* 화면에 쓸 형태로: {heading, title, items, end} — 저장한 제목 칸이 있으면 그 값, 없으면 원문 첫 줄 */
+function creditsView(c) {
+  c = c || {};
+  var raw = c.credits !== undefined ? c.credits : CREDITS_DEFAULT.credits;
+  var p = parseCredits(raw);
+  function pick(a, b, d) { a = String(a === undefined || a === null ? '' : a).trim(); if (a) return a; b = String(b || '').trim(); return b || d; }
+  return {
+    heading: pick(c.heading, p.title, CREDITS_DEFAULT.heading),
+    title: pick(c.title, p.subtitle, CREDITS_DEFAULT.title),
+    items: p.items,
+    end: pick(c.end, '', CREDITS_DEFAULT.end)
+  };
 }

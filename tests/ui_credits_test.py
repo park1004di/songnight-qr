@@ -6,6 +6,8 @@
 import os, sys, json, time, urllib.request, urllib.parse, subprocess
 from playwright.sync_api import sync_playwright
 B = os.environ.get('SN_BASE', 'http://127.0.0.1:8841/')
+# SN_REAL=1: tools/apps-script-backend-server.js(실제 서버 코드) 에 붙여 돌린다 — 목서버 전용 흉내(__votes·옛 서버)는 건너뛴다
+REAL = os.environ.get('SN_REAL') == '1'
 HERE = os.path.dirname(os.path.abspath(__file__))
 EXP = json.load(open(os.path.join(HERE, 'fixtures/credits-expected.json'), encoding='utf8'))
 SAMPLE = open(os.path.join(HERE, 'fixtures/credits-sample.txt'), encoding='utf8').read()
@@ -40,6 +42,9 @@ chk(by.get('양곤시니어클럽') == '200만짯' and by.get('파리지엥 박�
 
 api('__creditsOld', q='0'); api('__creditsNoStart', q='0')
 api('seedDemo', pin='1226')
+# 초기화해도 명단은 남으므로(설계) 기본 29곳으로 되돌려 놓고 시작
+DEF = json.loads(subprocess.run(['node', '-e', 'console.log(JSON.stringify(require(process.argv[1]).CREDITS_DEFAULT))', os.path.join(HERE, '../credits-parse.js')], capture_output=True, text=True).stdout)
+chk(api('setCredits', pin='1226', heading=DEF['heading'], title=DEF['title'], credits=DEF['credits'], end=DEF['end'], speed='normal').get('ok'), '시작 전 기본 29곳으로 저장')
 with sync_playwright() as p:
     b = p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])
     scr = b.new_page(viewport={'width': 1920, 'height': 1080})
@@ -54,7 +59,8 @@ with sync_playwright() as p:
 
     # 투표가 열린 상태에서 영상 → 확인 후 전환(이미 받은 표 유지), 폰은 감사 화면
     adm.click('[data-testid=act-vote-toggle]'); adm.wait_for_timeout(800)
-    api('__votes', list=json.dumps([[5, [9, 8, 7, 6, 5, 4]]]))
+    if REAL: api('vote', table=5, scores='9|8|7|6|5|4', pw='1035')
+    else: api('__votes', list=json.dumps([[5, [9, 8, 7, 6, 5, 4]]]))
     adm.click('[data-testid=tab-transit]')
     chk(adm.locator('[data-testid=credits-preview] [data-testid=credits-prev-row]').count() == 29, '관리자 미리보기 29줄 (기본 목록)')
     chk('29곳' in adm.text_content('[data-testid=credits-count]'), '미리보기 줄 수 표시: ' + adm.text_content('[data-testid=credits-count]'))
@@ -167,6 +173,7 @@ with sync_playwright() as p:
     chk(scr.evaluate('window.__credits') is None, '크레딧 애니메이션 정지')
 
     # 옛 서버: 안내만, 화면은 기본 목록으로 정상
+    if REAL: b.close(); print(f'PASS {npass} / FAIL {len(errs)}'); print('ERRORS:', errs); sys.exit(1 if errs else 0)
     api('__creditsOld', q='1')
     adm.reload(); adm.wait_for_selector('[data-testid=credits-msg]', state='attached')
     adm.wait_for_function("()=>document.querySelector('[data-testid=credits-msg]').textContent.includes('서버 업데이트')", timeout=8000)
