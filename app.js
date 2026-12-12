@@ -27,7 +27,8 @@ async function callOnce(action, params){
   u.searchParams.set('action', action);
   for(const [k,v] of Object.entries(params)){
     // 객체 값(문제 편집의 item 등)은 d 에만 싣는다 — 두 번 실으면 GET 주소 한계(약 12KB)를 넘을 수 있다
-    if(v!==undefined && v!==null && typeof v!=='object') u.searchParams.set(k, String(v));
+    // 긴 글(후원자 목록 원문 등)도 d 에만 싣는다 — 서버는 d 를 먼저 읽으므로 값은 같다
+    if(v!==undefined && v!==null && typeof v!=='object' && String(v).length<=300) u.searchParams.set(k, String(v));
   }
   if(Object.keys(params).length) u.searchParams.set('d', JSON.stringify(params));
   const ctrl = new AbortController();
@@ -76,18 +77,20 @@ async function call(action, data, opts){
 const MODE_LABEL = {
   'idle': '⏸ 대기 화면', 'vote:open': '🎤 가왕전 투표 진행 중', 'vote:closed': '🗳 투표 마감 · 집계 중',
   'quiz:open': '❓ 퀴즈 진행 중', 'quiz:closed': '✔ 퀴즈 정답 공개', 'transit': '🎬 준비영상 상영 중',
-  'result': '🏆 최종 결과 공개', 'winner': '👑 우승자 화면', 'songmain': '🎤 가왕전 메인화면', 'quizmain': '❓ 퀴즈 메인화면'
+  'result': '🏆 최종 결과 공개', 'winner': '👑 우승자 화면', 'songmain': '🎤 가왕전 메인화면', 'quizmain': '❓ 퀴즈 메인화면',
+  'credits': '🎬 후원자 영상'
 };
 function modeKey(st){
   const m = st && st.mode || 'idle';
   if(m==='vote' || m==='quiz') return m + (st.closed ? ':closed' : ':open');
-  if(m==='transit' || m==='result' || m==='winner' || m==='songmain' || m==='quizmain') return m;
+  if(m==='transit' || m==='result' || m==='winner' || m==='songmain' || m==='quizmain' || m==='credits') return m;
   return 'idle';
 }
 function modeLabel(st){
   const k = modeKey(st);
   let s = MODE_LABEL[k] || MODE_LABEL.idle;
   if(k.startsWith('quiz') && st.question) s += ` (${st.question.idx}번)`;
+  if(k==='credits') s += creditsLoopOf(st) ? ' (반복 재생)' : ' (마무리 · 마지막 인사에서 멈춤)';
   return s;
 }
 const ERR_TEXT = {auth:'PIN이 맞지 않습니다', network:'서버에 연결하지 못했습니다', timeout:'서버 응답이 늦습니다',
@@ -200,7 +203,7 @@ async function guestTick(tableNo){
   if(qid && localStorage.getItem(qKey) && !(st.answerOrder||[]).map(Number).includes(+tableNo) && !fresh(qKey)){ localStorage.removeItem(qKey); }
   const voted = !!localStorage.getItem(vKey);
   const answered = qid && !!localStorage.getItem(qKey);
-  const view = [k, qid, voted?'v':'', answered?'a':'', scoreVote(st)?'s':''].join('|');
+  const view = [k, qid, voted?'v':'', answered?'a':'', scoreVote(st)?'s':'', k==='credits' && creditsLoopOf(st)?'l':''].join('|');
   if(view === guestView) return;   // 같은 화면이면 손대지 않는다
   guestView = view;
   body.dataset.view = k;
@@ -213,6 +216,9 @@ async function guestTick(tableNo){
   if(k==='result' || k==='winner') return guestDone(body, '🏆 결과 발표 중', '스크린을 봐 주세요');
   if(k==='songmain') return guestDone(body, '🎤 가왕전이 곧 시작됩니다', '투표가 열리면 이 화면에 팀 목록이 나옵니다');
   if(k==='quizmain') return guestDone(body, '❓ 퀴즈가 곧 시작됩니다', '문제가 나오면 이 화면에서 바로 답할 수 있습니다');
+  if(k==='credits') return creditsLoopOf(st)
+    ? guestDone(body, '❤️ 함께해 주셔서 감사합니다', '스크린에 이번 행사를 후원해 주신 분들이 소개됩니다. 맛있게 드세요!')
+    : guestDone(body, '❤️ 올해 한 해 수고 많으셨습니다', '함께해 주셔서 감사합니다. 즐거운 연말 보내세요!');
   body.innerHTML = '<p class="lead">⏳ 운영진이 준비 중입니다.<br>조금만 기다려 주세요</p>';
 }
 function guestDone(body, title, sub){
@@ -429,7 +435,7 @@ function adminMain(pin){
       <nav class="tabs" role="tablist">
         <button class="tab on" data-tab="song" role="tab" data-testid="tab-song">🎤 가왕전</button>
         <button class="tab" data-tab="quiz" role="tab" data-testid="tab-quiz">❓ 퀴즈</button>
-        <button class="tab" data-tab="transit" role="tab" data-testid="tab-transit">🎬 준비영상</button>
+        <button class="tab" data-tab="transit" role="tab" data-testid="tab-transit">🎬 영상 · 마무리</button>
       </nav>
     </header>
 
@@ -480,6 +486,31 @@ function adminMain(pin){
       </section>
 
       <section class="pane" id="pane-transit" data-pane="transit" hidden>
+        <div class="a-credits" data-testid="credits-root">
+          <div class="j-head"><b>🎬 후원자 영상 (엔딩 크레딧)</b><span class="j-step">언제든 누르면 스크린에 나오고, '대기 화면으로'로 돌아옵니다</span></div>
+          <div class="cr-acts">
+            <button type="button" class="btn" data-act="creditsLoop" data-testid="act-credits-loop">🎬 후원자 영상 (반복)</button>
+            <button type="button" class="btn" data-act="creditsOnce" data-testid="act-credits-once">🎬 마무리 화면 (1회 · 마지막 인사에서 멈춤)</button>
+            <button type="button" class="btn ghost" data-act="creditsRestart" data-testid="act-credits-restart">⏮ 처음부터 다시</button>
+            <button type="button" class="btn ghost" data-act="idle" data-testid="act-idle-credits">⏸ 대기 화면으로</button>
+          </div>
+          <p class="pane-help">반복: 식사 시간처럼 계속 틀어 둘 때 — 마지막 인사 뒤 잠시 멈췄다가 처음부터 다시 나옵니다. 마무리: 행사 끝 — 한 번 올라간 뒤 마지막 인사가 화면 가운데 남습니다.</p>
+          <button type="button" class="btn ghost cr-edit-btn" data-act="creditsEdit" data-testid="credits-edit-open">✏️ 영상 내용 고치기 (제목 · 후원자 목록 · 마지막 인사 · 속도)</button>
+          <div class="cr-edit" id="crEdit" data-testid="credits-edit" hidden>
+            <label class="cr-f">제목 <input type="text" id="crHeading" maxlength="60" data-testid="credits-heading"></label>
+            <label class="cr-f">소제목 <input type="text" id="crTitle" maxlength="60" data-testid="credits-title"></label>
+            <label class="cr-f">후원자 목록 <small>한 줄에 한 분 · "이름 - 내용" 형식 · 번호는 있어도 자동으로 지웁니다</small>
+              <textarea id="crList" rows="14" spellcheck="false" data-testid="credits-list"></textarea></label>
+            <label class="cr-f">마지막 인사 <small>줄을 바꾸면 화면에서도 줄이 바뀝니다</small>
+              <textarea id="crEnd" rows="2" maxlength="120" data-testid="credits-end"></textarea></label>
+            <label class="cr-f cr-speed">올라가는 속도
+              <select id="crSpeed" data-testid="credits-speed"><option value="slow">느리게</option><option value="normal" selected>보통</option><option value="fast">빠르게</option></select></label>
+            <p class="cr-count" id="crCount" data-testid="credits-count"></p>
+            <div class="cr-prev" id="crPrev" data-testid="credits-preview"></div>
+            <button type="button" class="btn" data-act="creditsSave" data-testid="credits-save">💾 영상 내용 저장</button>
+          </div>
+          <div class="j-msg" id="crMsg" data-testid="credits-msg"></div>
+        </div>
         <p class="pane-help">다음 코너로 넘어가기 전에 누르세요. 스크린에 준비영상(없으면 "잠시 후 시작합니다" 화면)이 나가고, 참석자 폰은 대기 화면이 됩니다.</p>
         <button class="big-act" data-act="transit" data-testid="act-transit">🎬 준비영상 스크린에 띄우기</button>
         <div class="a-sub">
@@ -506,6 +537,8 @@ function adminMain(pin){
           <b>화면 바로가기</b>
           <button class="btn ghost" data-act="result" data-testid="act-result">🏆 결과 공개 (확인 없이 바로)</button>
           <button class="btn ghost" data-act="idle" data-testid="act-idle">⏸ 대기 화면으로 (전체 마감)</button>
+          <button class="btn ghost" data-act="creditsLoop" data-testid="act-credits-loop-2">🎬 후원자 영상 (반복)</button>
+          <button class="btn ghost" data-act="creditsOnce" data-testid="act-credits-once-2">🎬 마무리 화면</button>
           <button class="btn ghost" data-act="hlClear" data-testid="act-hl-clear">강조 해제</button>
         </div>
         <div class="tool">
@@ -542,6 +575,7 @@ function adminMain(pin){
   adminTab(sessionStorage.getItem('sn_tab') || 'song');
   adminLoadQuestions();
   judgeLoad();
+  creditsLoad();
   adminPoll();
   clearInterval(A.timer); A.timer = setInterval(adminPoll, ADMIN_POLL_MS);
 }
@@ -634,6 +668,9 @@ async function adminClick(e){
   if(act==='transit') return adminDo(t, 'setMode', {mode:'transit', open:true}, {mode:'transit', closed:false}, '✅ 스크린에 준비영상을 띄웠습니다');
   if(act==='result')  return adminDo(t, 'setMode', {mode:'result', open:true}, {mode:'result', closed:false}, '✅ 최종 결과 화면을 띄웠습니다', true);
   if(act==='judgeSave') return judgeSave(t);
+  if(act==='creditsLoop' || act==='creditsOnce' || act==='creditsRestart') return creditsPlay(t, act);
+  if(act==='creditsSave') return creditsSave(t);
+  if(act==='creditsEdit'){ const ed = document.getElementById('crEdit'); ed.hidden = !ed.hidden; return; }
   if(act==='resultReveal'){
     if(st.mode==='vote' && !st.closed){ toast('먼저 투표를 마감해 주세요 (🗳 투표 마감하기)', true); return; }
     if(JG.dirty && !confirm('저장하지 않은 심사 점수가 있습니다. 저장하지 않고 결과를 공개할까요?')) return;
@@ -1143,6 +1180,7 @@ function screenKindFor(st, fixed){
   if(m==='winner') return 'winner';
   if(m==='songmain') return 'songmain';
   if(m==='quizmain') return 'quizmain';
+  if(m==='credits') return 'credits';
   return 'idle';
 }
 async function screenTick(fixed){
@@ -1154,7 +1192,7 @@ async function screenTick(fixed){
     S.lastOk = Date.now(); screenOffline();
     const kind = screenKindFor(st, fixed);
     const qid = st.question ? String(st.question.id) : '';
-    const key = kind + '|' + (kind==='quiz' ? qid : '') + '|' + (st.teams||[]).map(t=>t.name).join('/') + finalSig(kind, st);
+    const key = kind + '|' + (kind==='quiz' ? qid : '') + '|' + (st.teams||[]).map(t=>t.name).join('/') + finalSig(kind, st) + (kind==='credits' ? creditsSig(st) : '');
     if(key !== S.key){ S.key = key; S.kind = kind; screenBuild(kind, st); }
     screenUpdate(kind, st);
   } finally { S.busy = false; }
@@ -1219,6 +1257,8 @@ const EVENT_KICKER = '2026년 미얀마 한인회 송년회';
 const ORN = '<div class="s-orn"><i></i><b>✦</b><i></i></div>';
 const STAGE_HTML = '<div class="s-stage" id="sStage" hidden><small>지금 무대</small><b id="sStageName"></b><span id="sStageSong"></span></div>';
 function screenBuild(kind, st){
+  creditsStop();
+  if(kind!=='credits') sessionStorage.removeItem('sn_cr_key');   // 다른 화면을 거쳐 다시 틀면 처음부터
   document.body.classList.add('screen');
   screenFonts();
   const teams = st.teams || [];
@@ -1262,6 +1302,8 @@ function screenBuild(kind, st){
       <h1 class="s-title huge">도전! 퀴즈</h1>${ORN}
       <p class="s-sub">문제가 나오면 테이블 폰으로 답을 제출해 주세요</p>
       <p class="s-sub">정답 공개 때 모든 테이블의 답이 스크린에 공개됩니다</p>`;
+  } else if(kind==='credits'){
+    inner = creditsHtml(creditsData(st));
   } else if(kind==='transit'){
     media = true;
     inner = `<div class="s-transit">
@@ -1272,7 +1314,7 @@ function screenBuild(kind, st){
     inner = `<div class="s-idle">${waitMediaHtml()}<h1 class="s-sr">2026 미얀마 한인회 송년의 밤</h1>
       <div class="s-stage s-stage-ov" id="sStage" hidden><small>지금 무대</small><b id="sStageName"></b><span id="sStageSong"></span></div></div>`;
   }
-  const fx = kind==='winner' ? ' winner' : (kind==='result' && Array.isArray(st.final) && st.final.length ? ' final' : '');
+  const fx = kind==='credits' ? ' credits' : kind==='winner' ? ' winner' : (kind==='result' && Array.isArray(st.final) && st.final.length ? ' final' : '');
   $app.innerHTML = `<div class="s-frame${media ? ' media' : ''}${fx}" data-testid="screen-root" data-kind="${kind}"><div class="s-inner">${inner}</div></div>`;
   const v = document.getElementById('sVideo');
   if(v){
@@ -1281,6 +1323,7 @@ function screenBuild(kind, st){
     v.addEventListener('playing', ()=>{ const w = document.getElementById('sWait'); if(w) w.style.display='none'; });
     setTimeout(()=>{ if(v.readyState<2) showWait(); }, 2500);
   }
+  if(kind==='credits') creditsStart(creditsData(st));
 }
 function screenUpdate(kind, st){
   const teams = st.teams || [], votes = (st.votes||[]).map(v=>+v||0);
@@ -1441,7 +1484,7 @@ function winnerHtml(st){
     <div class="w-prize" data-testid="winner-prize"><small>부상</small><b>${esc(prize)}</b></div>`;
 }
 function screen(kind){
-  const valid = ['auto','idle','vote','quiz','result','winner','transit','songmain','quizmain'];
+  const valid = ['auto','idle','vote','quiz','result','winner','transit','songmain','quizmain','credits'];
   const fixed = valid.includes(kind) ? kind : 'auto';
   // 대기 이미지 주소를 먼저 확인한 뒤 화면을 그린다(1.5초 안에 답이 없으면 그냥 시작)
   Promise.race([waitRefresh(), new Promise(r=>setTimeout(r,1500))]).finally(()=>{
@@ -1449,6 +1492,189 @@ function screen(kind){
     setInterval(()=>screenTick(fixed), SCREEN_POLL_MS);
   });
   setInterval(waitRefresh, 60000);
+}
+
+/* ---------- 후원자 영상 (엔딩 크레딧) ----------
+   서버 계약: getState 가 mode 'credits' 일 때 credits:{heading, title, items:[{name,detail}], end, loop, speed?, startedAt?}.
+   - 옛 서버(credits 필드 없음)여도 화면은 깨지지 않는다: 기본 29곳(credits-parse.js)으로 나오고, 반복 여부는 open(=closed 아님)으로 판단.
+   - 스크린은 내용 서명(creditsSig)이 바뀔 때만 처음부터 다시 그린다. 2초 폴링마다 같은 내용이 오면 스크롤은 그대로 이어진다.
+   - 진행 위치는 "이 스크린이 이 내용을 처음 본 시각" 기준으로 계산한다(서버 시계와 무관). 새로고침해도 이어지게 sessionStorage 에 둔다.
+   흐름: 제목 카드(페이드 인, 6초) → 위로 일정 속도 스크롤 → 마지막 인사가 가운데 오면 멈춤.
+         반복이면 마지막 인사에서 10초 머문 뒤 어둡게 사라졌다가 처음부터 다시. */
+const CR_SPEED = {slow:55, normal:72, fast:95};   // 1080p 기준 초당 px (화면 높이에 비례)
+const CR_HOLD = 6, CR_END_HOLD = 10, CR_FADE = 1.6;
+function creditsLoopOf(st){
+  if(st && st.credits && typeof st.credits.loop==='boolean') return st.credits.loop;
+  if(st && st.credits && st.credits.loop!==undefined) return String(st.credits.loop)==='true' || String(st.credits.loop)==='1';
+  return !!st && st.closed===false;
+}
+function creditsData(st){
+  const c = st && st.credits;
+  const base = (c && Array.isArray(c.items)) ? {
+    heading: String(c.heading||'').trim() || CREDITS_DEFAULT.heading,
+    title: String(c.title||'').trim() || CREDITS_DEFAULT.title,
+    items: c.items.map(x=>({name:String(x && x.name || ''), detail:String(x && x.detail || '')})).filter(x=>x.name||x.detail),
+    end: String(c.end||'').trim() || CREDITS_DEFAULT.end
+  } : creditsView({});
+  base.loop = creditsLoopOf(st);
+  base.speed = (c && CR_SPEED[c.speed]) ? c.speed : 'normal';
+  base.startedAt = c && c.startedAt ? String(c.startedAt) : '';
+  return base;
+}
+function creditsSig(st){
+  const d = creditsData(st);
+  return '|' + JSON.stringify([d.heading, d.title, d.items, d.end, d.loop, d.speed, d.startedAt]);
+}
+const CR = { raf:0, t0:0, key:'' };
+function creditsStop(){ if(CR.raf) cancelAnimationFrame(CR.raf); CR.raf = 0; window.__credits = null; }
+function creditsHtml(d){
+  const rows = d.items.map(x => x.detail
+    ? `<div class="cr-row" data-testid="credit-row"><span class="cr-nm">${esc(x.name)}</span><span class="cr-dt">${esc(x.detail)}</span></div>`
+    : `<div class="cr-row one" data-testid="credit-row"><span class="cr-nm">${esc(x.name)}</span></div>`).join('');
+  const flakes = Array.from({length:22}, ()=>'<i></i>').join('');
+  /* 줄바꿈을 직접 넣었으면 그대로, 아니면 문장 끝(. ! ?) 뒤에서 줄을 바꾼다 — '다.' 만 다음 줄로 넘어가는 일을 막는다 */
+  const endTxt = /\n/.test(d.end) ? d.end : d.end.replace(/([.!?。])\s+(?=\S)/g, '$1\n');
+  const endHtml = esc(endTxt).replace(/\s*\n\s*/g, '<br>');
+  return `<div class="cr-sky"><div class="cr-snow">${flakes}</div><div class="cr-glow"></div></div>
+    <div class="cr-view" id="crView" data-testid="credits-view">
+      <div class="cr-track" id="crTrack">
+        <section class="cr-card" id="crHead"><p class="cr-heading" data-testid="credits-heading-text">${esc(d.heading)}</p>${ORN}<h1 class="cr-title" data-testid="credits-title-text">${esc(d.title)}</h1></section>
+        <section class="cr-list" id="crList2">${rows}</section>
+        <section class="cr-card cr-endc" id="crEndC"><div class="cr-end" data-testid="credits-end-text">${endHtml}</div>${ORN}<p class="cr-sign">${esc(d.heading)}</p></section>
+      </div>
+    </div>`;
+}
+function creditsStart(d){
+  creditsStop();
+  const view = document.getElementById('crView'), track = document.getElementById('crTrack');
+  const root = document.querySelector('[data-testid=screen-root]');
+  if(!view || !track) return;
+  /* 이 내용을 처음 본 시각 — 같은 내용이면 새로고침해도 이어서 */
+  const key = creditsSig({credits:d});
+  let t0 = +(sessionStorage.getItem('sn_cr_t0')||0);
+  if(sessionStorage.getItem('sn_cr_key')!==key || !t0 || Date.now()-t0 > 6*3600e3){
+    t0 = Date.now();
+    /* 서버가 시작 시각(startedAt, ms)을 주면 그 시각 기준으로 계산해 여러 스크린이 같은 위치에서 돈다
+       (나중에 켠 스크린도 지금 위치부터). PC 시계가 서버보다 늦어 미래 시각이 되면 지금부터, 6시간 넘게 지난 값은 무시. */
+    const sa = +d.startedAt;
+    if(sa > 1e12){ const lag = Date.now() - sa; if(lag > 0 && lag < 6*3600e3) t0 = sa; }
+    sessionStorage.setItem('sn_cr_key', key); sessionStorage.setItem('sn_cr_t0', String(t0));
+  }
+  CR.t0 = t0;
+  const geo = ()=>{
+    const vh = view.clientHeight;
+    const endC = document.getElementById('crEndC');
+    const y1 = Math.max(0, endC.offsetTop + endC.offsetHeight/2 - vh/2);
+    const v = CR_SPEED[d.speed] * vh / 1080;
+    return {vh, y1, v, scrollT: y1 / v};
+  };
+  let G = geo();
+  window.addEventListener('resize', ()=>{ G = geo(); }, {once:true});
+  if(document.fonts && document.fonts.ready) document.fonts.ready.then(()=>{ G = geo(); });
+  const head = document.getElementById('crHead');
+  const frame = ()=>{
+    if(!track.isConnected){ CR.raf = 0; return; }
+    let t = (Date.now() - CR.t0)/1000;
+    const cycle = CR_HOLD + G.scrollT + CR_END_HOLD + CR_FADE;
+    let loopN = 0;
+    if(d.loop && t >= cycle){ loopN = Math.floor(t / cycle); t = t % cycle; }
+    let y, phase, op = 1;
+    if(t < CR_HOLD){ y = 0; phase = 'title'; }
+    else if(t < CR_HOLD + G.scrollT){ y = (t - CR_HOLD) * G.v; phase = 'scroll'; }
+    else { y = G.y1; phase = 'end';
+      if(d.loop && t > CR_HOLD + G.scrollT + CR_END_HOLD){ phase = 'fade'; op = Math.max(0, 1 - (t - CR_HOLD - G.scrollT - CR_END_HOLD)/CR_FADE); } }
+    track.style.transform = `translate3d(0,${-Math.round(y*10)/10}px,0)`;
+    track.style.opacity = op;
+    head.classList.toggle('in', t > 0.05);
+    if(root && root.dataset.phase !== phase) root.dataset.phase = phase;
+    window.__credits = {phase, y, y1:G.y1, t, loopN, startedAt:CR.t0, loop:d.loop, items:d.items.length};
+    CR.raf = requestAnimationFrame(frame);
+  };
+  CR.raf = requestAnimationFrame(frame);
+}
+
+/* 관리자: 내용 편집·미리보기·저장 */
+const CRE = { loaded:false, old:false, dirty:false, saved:null, timer:0 };
+function creditsForm(){
+  const $ = id => document.getElementById(id);
+  return { heading:$('crHeading').value.trim(), title:$('crTitle').value.trim(), credits:$('crList').value.replace(/\r\n?/g,'\n'),
+    end:$('crEnd').value.replace(/\r\n?/g,'\n').trim(), speed:$('crSpeed').value };
+}
+function creditsFill(c){
+  const $ = id => document.getElementById(id); if(!$('crList')) return;
+  $('crHeading').value = c.heading || CREDITS_DEFAULT.heading;
+  $('crTitle').value = c.title || CREDITS_DEFAULT.title;
+  $('crList').value = c.credits!==undefined && c.credits!==null && String(c.credits).trim()!=='' ? String(c.credits) : CREDITS_DEFAULT.credits;
+  $('crEnd').value = c.end || CREDITS_DEFAULT.end;
+  $('crSpeed').value = CR_SPEED[c.speed] ? c.speed : 'normal';
+  CRE.dirty = false; creditsPreview();
+}
+function creditsPreview(){
+  const box = document.getElementById('crPrev'), cnt = document.getElementById('crCount'); if(!box) return;
+  const v = creditsView(creditsForm());
+  const two = v.items.filter(x=>x.detail).length, one = v.items.length - two;
+  const secs = Math.round(CR_HOLD + (v.items.length*96 + 1400) / CR_SPEED[document.getElementById('crSpeed').value||'normal']);
+  cnt.innerHTML = `미리보기: <b>${v.items.length}곳</b> (이름·내용 두 칸 ${two}${one ? ` · 한 칸 ${one}` : ''}) · 한 번 재생 약 ${Math.floor(secs/60)}분 ${secs%60}초`;
+  box.innerHTML = `<div class="cp-h">${esc(v.heading)}</div><div class="cp-t">${esc(v.title)}</div>`
+    + v.items.map((x,i)=> x.detail ? `<div class="cp-r" data-testid="credits-prev-row"><span>${esc(x.name)}</span><i></i><b>${esc(x.detail)}</b></div>`
+      : `<div class="cp-r one" data-testid="credits-prev-row"><span>${esc(x.name)}</span></div>`).join('')
+    + `<div class="cp-e">${esc(v.end).replace(/\n/g,'<br>')}</div>`;
+}
+function creditsMsg(text, bad){ const el = document.getElementById('crMsg'); if(el){ el.textContent = text; el.className = 'j-msg' + (bad ? ' bad' : ''); } }
+function creditsFromResp(r){
+  if(!r || !r.ok) return null;
+  const c = (r.credits && typeof r.credits==='object') ? r.credits : r;
+  if(typeof c.credits!=='string') return null;     // 옛 서버는 모르는 요청에 {ok:true} 만 돌려준다
+  return {heading:c.heading||'', title:c.title||'', credits:c.credits, end:c.end||'', speed:c.speed||''};
+}
+async function creditsLoad(){
+  const box = document.getElementById('crList'); if(!box) return;
+  ['crHeading','crTitle','crList','crEnd','crSpeed'].forEach(id=>{
+    const el = document.getElementById(id);
+    el.addEventListener('input', ()=>{ CRE.dirty = true; clearTimeout(CRE.timer); CRE.timer = setTimeout(creditsPreview, 200); });
+    el.addEventListener('change', ()=>{ CRE.dirty = true; creditsPreview(); });
+  });
+  creditsFill({});
+  const r = await call('getCredits', {pin:A.pin});
+  const c = creditsFromResp(r);
+  CRE.loaded = true;
+  if(c){ CRE.old = false; CRE.saved = c; creditsFill(c); creditsMsg(''); }
+  else if(r && r.ok){ CRE.old = true; creditsMsg('ℹ️ 서버 업데이트가 필요합니다 — 지금은 기본 목록(29곳)으로 나옵니다. 고친 내용 저장은 서버 파일을 새로 붙여넣은 뒤에 됩니다.', true); }
+  else creditsMsg('⚠️ 저장된 내용을 불러오지 못했습니다(' + errText(r) + ') — 기본 목록을 보여 드립니다', true);
+}
+async function creditsSave(btn){
+  const f = creditsForm();
+  const v = creditsView(f);
+  if(!v.items.length){ toast('후원자 목록이 비어 있습니다', true); return; }
+  const done = btnBusy(btn);
+  const r = await call('setCredits', Object.assign({pin:A.pin}, f));
+  let ok = false;
+  if(r.ok){
+    const back = creditsFromResp(await call('getCredits', {pin:A.pin}));   // 저장이 실제로 됐는지 다시 읽어 확인
+    ok = !!back && back.credits.replace(/\s+$/,'') === f.credits.replace(/\s+$/,'');
+    if(!back){ CRE.old = true; done(false); creditsMsg('⚠️ 서버 업데이트가 필요합니다 — 이 서버는 영상 내용을 저장하지 못합니다(기본 목록으로는 지금도 틀 수 있습니다)', true); return; }
+  }
+  done(ok);
+  if(ok){ CRE.dirty = false; CRE.saved = f; creditsMsg(`✅ 저장했습니다 (${v.items.length}곳) — 영상이 나오는 중이면 스크린에 바로 반영됩니다`); toast('✅ 영상 내용을 저장했습니다'); }
+  else creditsMsg('⚠️ 저장하지 못했습니다: ' + (r.ok ? '다시 읽은 내용이 다릅니다' : errText(r)) + ' — 입력한 내용은 그대로 있으니 다시 눌러 주세요', true);
+}
+async function creditsPlay(btn, act){
+  const st = A.st || {};
+  if(st.mode==='vote' && !st.closed && !confirm('지금 가왕전 투표가 열려 있습니다. 영상을 틀면 투표가 닫힙니다(이미 받은 표는 그대로). 그래도 틀까요?')) return;
+  if(st.mode==='quiz' && !st.closed && !confirm('지금 퀴즈 답을 받는 중입니다. 영상을 틀면 답 받기가 끝납니다. 그래도 틀까요?')) return;
+  if(CRE.dirty && !CRE.old && !confirm('저장하지 않은 영상 내용이 있습니다. 저장하지 않고 지금 저장된 내용으로 틀까요?')) return;
+  const loop = act==='creditsLoop' ? true : act==='creditsOnce' ? false : (st.mode==='credits' ? creditsLoopOf(st) : true);
+  const label = loop ? '후원자 영상(반복)' : '마무리 화면';
+  if(act==='creditsRestart' && st.mode==='credits' && !(st.credits && st.credits.startedAt)){
+    /* 서버가 시작 시각을 주지 않으면 화면 내용이 같아 다시 시작되지 않는다 → 잠깐 대기화면을 거쳐 다시 튼다 */
+    const done = btnBusy(btn);
+    const a = await call('setMode', {pin:A.pin, mode:'idle', open:false});
+    if(!a.ok){ done(false); toast('⚠️ 처리 실패: ' + errText(a), true); return; }
+    await new Promise(r=>setTimeout(r, 4500));
+    done(true);
+  }
+  return adminDo(btn, 'setMode', {mode:'credits', open:loop, loop}, {mode:'credits', closed:!loop},
+    act==='creditsRestart' ? `✅ ${label}을 처음부터 다시 틉니다` : `✅ 스크린에 ${label}을 틀었습니다 — '대기 화면으로'를 누르면 돌아옵니다`, true);
 }
 
 /* ---------- 새 버전 자동 적용 ----------
