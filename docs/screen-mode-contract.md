@@ -32,6 +32,12 @@
 | `result` | — | **최종 결과** — 득표수·심사 합산 순위표(`final`) 공개 | "결과 발표 중" |
 | `winner` | — | **우승자(가왕) 화면** — 1위 이름·곡·부상(`prize`), 공동 1위면 모두 | "결과 발표 중" |
 
+### 후원자 영상 · 엔딩 크레딧 (서버 v16-credits)
+- `setMode {mode:'credits', open, loop}` — loop=true 반복(식사 시간), false 마무리(1회 후 마지막 인사 정지). 누를 때마다 `startedAt`(ms) 새로.
+- `getState` mode 'credits' 일 때만 `credits:{heading,title,items:[{name,detail}],end,loop,speed,startedAt}`. 스크린은 startedAt 기준으로 위치를 계산(여러 스크린 동기, 폴링해도 재시작 없음).
+- `setCredits {pin,heading,title,credits(원문),end,speed}` / `getCredits {pin}` → 원문. 해석은 `credits-parse.js`(서버 파일 끝에 같은 코드 포함). seedDemo 로 지워지지 않음.
+- 옛 서버(getCredits 가 `{ok:true,mode:'ready'}`)면 관리자에 '서버 업데이트 필요', 스크린은 기본 29곳.
+
 ### 가왕전 점수 투표 (서버 v15-score)
 - 테이블: `vote {table, pw, scores:"s1|s2|..|sN"}` — 팀 수 N 만큼 1~10 정수, 모든 팀 필수. JSON 배열 글자도 받음. 오류: `bad scores`(개수·범위·빈 칸), `old format`(team 하나만 보냄), `already voted`(이미 냄 — 수정 불가), `closed`, `auth`.
 - `getState.voteKind = 'score10'`. 화면은 이 값이 있을 때만 점수 입력 화면을 띄우고, 없으면 예전 1팀 1표 화면.

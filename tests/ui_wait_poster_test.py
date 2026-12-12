@@ -2,9 +2,9 @@
 """대기화면(포스터) 테스트 — 남색·금빛 포스터 + 가운데 문구 + 움직이는 느낌
 먼저 실행: node tests/mock-server.mjs . 8787 300
 """
-import sys, time, json, urllib.request, urllib.parse
+import os, sys, time, json, urllib.request, urllib.parse
 from playwright.sync_api import sync_playwright
-B = 'http://127.0.0.1:8787/'
+B = os.environ.get('SN_BASE','http://127.0.0.1:8787/')
 errs = []
 
 def api(action, **params):

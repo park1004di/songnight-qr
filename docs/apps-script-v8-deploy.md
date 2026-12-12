@@ -1,7 +1,12 @@
 # Apps Script 백엔드 버전 안내 + 배포 절차
 
 > 2026 송년회 QR 시스템 · 2026-12-11 기준
-> **배포본: `docs/apps-script-backend.js` (파일 딱 하나 — 표기 `v15-score`)** — `?action=version` 이 `v15-score` 이면 반영 완료
+> **배포본: `docs/apps-script-backend.js` (파일 딱 하나 — 표기 `v16-credits`)** — `?action=version` 이 `v16-credits` 이면 반영 완료
+> v16-credits = v15-score(현재 운영) + **후원자 영상(엔딩 크레딧)**
+> 　· setCredits(관리자 PIN) — 제목·소제목·명단 원문(한 줄 한 분)·마지막 인사·속도 저장 / getCredits — 저장한 원문(없으면 기본 29곳)
+> 　· setMode `credits` + `loop`(true 반복 · false 마무리 1회 후 마지막 인사에서 정지) → 시작 시각 기록. getState 는 credits 모드일 때만 `credits` 를 싣는다.
+> 　· 초기화(seedDemo)해도 후원자 명단은 지워지지 않는다. selftest 12항목(후원자 영상 점검 추가). v16 은 표 형식 변화가 없어 **배포 뒤 초기화 불필요**.
+> 　· ★ 화면은 서버가 v15 이하면 관리자에 '서버 업데이트 필요'만 띄우고, 영상은 기본 29곳으로 그대로 틀 수 있다.
 > v15-score = v14(현재 운영) + **가왕전 투표를 '테이블당 1팀 1표' → '팀마다 1~10점'으로 변경**
 > 　· vote 는 `scores`(팀 수만큼 1~10 정수, 모든 팀 필수)만 받고, 옛 형식(`team` 하나)은 `old format` 으로 거부. 테이블당 1회·수정 불가는 그대로.
 > 　· 집계: 팀별 평균 = 점수 합 ÷ 낸 테이블 수. 투표점수 = 평균 ÷ 10 × 투표 비율(만점 대비), 심사점수 = 심사 ÷ 100 × 심사 비율. 동점은 심사 높은 팀, 그래도 같으면 공동 순위.
@@ -47,7 +52,7 @@
 2. https://script.google.com → 기존 "2026 송년회 QR" 스크립트 열기.
 3. 편집기 기존 코드 **전부 지우고** 복사한 코드 붙여넣기 → 저장(Ctrl+S).
 4. 배포관리 → 새 버전 → 연필 → 버전 "새 버전" → 배포. (배포 대상·URL은 그대로)
-5. 아래 주소로 확인 → `{"ok":true,"version":"v15-score",...}` 이면 끝.
+5. 아래 주소로 확인 → `{"ok":true,"version":"v16-credits",...}` 이면 끝.
    https://script.google.com/macros/s/AKfycbwx_appi5DMa-pJ_s-Zu-lSpWpxsOiYxPaXG1qOsUqRrWn3mr0lAe2098vgJ67CDavHjg/exec?action=version
 
 붙여넣어도 **팀명·노래곡·출제 중 문제·빠른 정답 순위·테이블 비밀번호는 유지**됩니다.

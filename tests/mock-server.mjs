@@ -4,10 +4,17 @@ const ROOT = process.argv[2]; const PORT = +process.argv[3]||8787; const LAG = +
 /* 투표 방식: 기본은 서버 v15(팀마다 1~10점, scores). 다섯 번째 인자 'v14' 면 옛 1팀 1표(team) 흉내.
    실행 중에도 ?action=__voteMode&q=v14|v15 로 바꿀 수 있다(화면이 옛 서버에서도 깨지지 않는지 확인용). */
 let VOTE_MODE = process.argv[5]==='v14' ? 'v14' : 'v15';
-let S, votes, quiz, questions, pws, J;
+let S, votes, quiz, questions, pws, J, CR;
+/* 후원자 영상(credits): 화면과 같은 해석기(credits-parse.js)를 그대로 불러 쓴다.
+   계약(MiniMax 서버와 합의): getState mode 'credits' → credits:{heading,title,items:[{name,detail}],end,loop,startedAt}
+   setCredits {heading,title,credits(원문),end,speed} / getCredits → 원문 그대로. setMode 'credits' + loop.
+   ?action=__creditsOld&q=1 이면 옛 서버(credits 모름) 흉내: getState 에 credits 없음, setCredits/getCredits 는 {ok:true,mode:'ready'}.
+   ?action=__creditsNoStart&q=1 이면 startedAt 을 주지 않는 서버 흉내. */
+const CP = (()=>{ const m={exports:{}}; new Function('module', fs.readFileSync(path.join(ROOT,'credits-parse.js'),'utf8'))(m); return m.exports; })();
+let crOld=false, crNoStart=false;
 function seed(){
   S={mode:'idle_closed',question:'',pin:'1226',teams:'김철수(솔로몬 상점가)|박미영(양곤 한인교회 찬양팀)|이동현(플렉스패스 듀오)|최수진(한글학교 엄마합창단)|정대호(해병전우회 김영웅)|한지우(양곤 직장인 밴드)',songs:'내 사랑 내 고향|하늘을 달리다|아로요|그리움의 약속|아 버지|붉은 노을',highlightTeam:''};
-  votes=[]; quiz=[]; J={scores:[],vw:50,prize:''};
+  votes=[]; quiz=[]; J={scores:[],vw:50,prize:''}; CR={saved:CR?CR.saved:null,loop:false,startedAt:0};   // 명단(saved)은 초기화해도 유지 — 실서버 v16 과 같게
   questions=[['q1',1,'mc','미얀마의 옛 수도는 양곤 — 현재 수도는 어디인가요?','양곤|만달레이|바간|네피도',3,'네피도 — 현재 미얀마의 수도예요. 한때 수도였던 곳은 양곤입니다.'],['q2',2,'mc','한국의 설날에 먹는 대표 음식은?','떡국|김치찌개|삼계탕|팥죽',0,'떡국'],['q3',3,'dt','미얀마어로 "감사합니다"는?','','체주팅바데','체주팅바데'],['q4',4,'mc','"밍갈라바"의 뜻은?','안녕하세요|감사합니다|죄송합니다|잘자요',0,'안녕하세요'],['q5',5,'dt','대상 상품은?','','항공권','대한항공 왕복 항공권'],['q6',6,'dt','한국과 미얀마의 시차는?','','2시간 30분','2시간 30분'],['q7',7,'mc','송년회 호텔 이름은?','세던나|롯데호텔|챠트리움|인야호텔',1,'롯데호텔']];
 }
 seed(); pws={}; for(let n=1;n<=40;n++) pws[n]=String(1000+n*7);
@@ -42,7 +49,9 @@ function teamObjs(){ const teams=S.teams.split('|'),songs=S.songs.split('|'); re
 function judgeInfo(saved){ const t=teamObjs(); return {ok:true,saved:!!saved,judge:{scores:jList(t.length),weights:{vote:J.vw,judge:100-J.vw},prize:prizeOf()},preview:S.mode==='vote_open'?null:computeFinal(t,counts(),jList(t.length),J.vw)}; }
 function getStateBase(){ const teams=S.teams.split('|'),songs=S.songs.split('|'); const p=S.mode.split('_'); const q=S.question?JSON.parse(S.question):null;
   return {ok:true,mode:p[0],closed:p[1]!=='open',question:q,teams:teams.map((t,i)=>({name:t,song:songs[i]||''})),votes:p[0]==='result'?counts():[],voteCount:votes.length,votedTables:votes.map(v=>+v.table).sort((a,b)=>a-b),answerOrder:q?quiz.filter(x=>x.qid===q.id).sort((a,b)=>a.ts-b.ts).map(x=>+x.table):[],answers:(q&&p[0]==='quiz'&&p[1]!=='open')?quiz.filter(x=>x.qid===q.id).sort((a,b)=>a.ts-b.ts).map(x=>({table:+x.table,answer:q.type==='mc'?+x.answer:String(x.answer),ts:x.ts})):[],highlightTeam:S.highlightTeam}; }
-function getState(){ const o=getStateBase(); if(VOTE_MODE==='v15') o.voteKind='score10'; if(o.mode==='result'||o.mode==='winner'){ o.votes=counts(); o.final=computeFinal(o.teams,o.votes,jList(o.teams.length),J.vw); o.weights={vote:J.vw,judge:100-J.vw}; o.prize=prizeOf(); } return o; }
+function creditsRaw(){ const d=CP.CREDITS_DEFAULT; const c=CR.saved||{}; return {heading:c.heading||d.heading,title:c.title||d.title,credits:c.credits!==undefined?c.credits:d.credits,end:c.end||d.end,speed:c.speed||'normal'}; }
+function getState(){ const o=getStateBase();
+  if(o.mode==='credits' && !crOld){ const r=creditsRaw(), v=CP.creditsView(r); o.credits={heading:v.heading,title:v.title,items:v.items,end:v.end,loop:CR.loop,speed:r.speed}; if(!crNoStart) o.credits.startedAt=CR.startedAt; } if(VOTE_MODE==='v15') o.voteKind='score10'; if(o.mode==='result'||o.mode==='winner'){ o.votes=counts(); o.final=computeFinal(o.teams,o.votes,jList(o.teams.length),J.vw); o.weights={vote:J.vw,judge:100-J.vw}; o.prize=prizeOf(); } return o; }
 function act(a,b){
   if(oldServer&&/^(save|delete|move)Question$/.test(a)) return {ok:true,mode:'ready'};
   if(failNext&&a===failNext){ if(--failLeft<=0) failNext=''; return {ok:false,error:'Exception: 테스트용 실패'}; }
@@ -59,7 +68,14 @@ function act(a,b){
       votes.push(VOTE_MODE==='v15'?{table:b.table,scores:sc,ts:Date.now()}:{table:b.table,team:b.team,ts:Date.now()}); return{ok:true}; }
     case '__voteMode': VOTE_MODE=String(b.q)==='v14'?'v14':'v15'; return{ok:true,mode:VOTE_MODE};
     case 'quizAnswer': { if(S.mode!=='quiz_open')return{ok:false,error:'closed'}; const q=S.question?JSON.parse(S.question):null; if(!q||String(b.qid)!==String(q.id))return{ok:false,error:'stale question'}; if(quiz.some(x=>String(x.table)===String(b.table)&&x.qid===b.qid))return{ok:false,error:'already'}; quiz.push({table:b.table,qid:b.qid,answer:b.answer,ts:Date.now()}); return{ok:true}; }
-    case 'setMode': if(!auth(b))return{ok:false,error:'auth'}; { const ov=String(b.open).toLowerCase(); S.mode=b.mode+(ov==='true'||ov==='1'?'_open':'_closed'); return{ok:true,mode:S.mode}; }
+    case 'setMode': if(!auth(b))return{ok:false,error:'auth'}; { const ov=String(b.open).toLowerCase(); S.mode=b.mode+(ov==='true'||ov==='1'?'_open':'_closed');
+      if(b.mode==='credits'){ CR.loop=String(b.loop)==='true'||b.loop===true; CR.startedAt=Date.now(); } return{ok:true,mode:S.mode}; }
+    case 'setCredits': { if(crOld) return {ok:true,mode:'ready'}; if(!auth(b))return{ok:false,error:'auth'}; const t=String(b.credits??''); if(t.length>8000)return{ok:false,error:'후원자 목록이 너무 깁니다'};
+      CR.saved={heading:String(b.heading||'').trim(),title:String(b.title||'').trim(),credits:t,end:String(b.end||'').trim(),speed:['slow','normal','fast'].includes(b.speed)?b.speed:'normal'};
+      if(S.mode.startsWith('credits')) CR.startedAt=Date.now(); return {ok:true,count:CP.creditsView(creditsRaw()).items.length}; }
+    case 'getCredits': if(crOld) return {ok:true,mode:'ready'}; if(!auth(b))return{ok:false,error:'auth'}; return Object.assign({ok:true},creditsRaw());
+    case '__creditsOld': crOld=String(b.q)==='1'; return{ok:true};
+    case '__creditsNoStart': crNoStart=String(b.q)==='1'; return{ok:true};
     case 'askQuestion': { if(!auth(b))return{ok:false,error:'auth'}; const r=questions.find(x=>x[0]===String(b.qid)); if(!r)return{ok:false,error:'no question'}; S.question=JSON.stringify(Q(r)); S.mode='quiz_open'; return{ok:true,question:Q(r)}; }
     case 'listQuestions': if(!auth(b))return{ok:false,error:'auth'}; return{ok:true,questions:questions.map(Q)};
     case 'listTablePws': if(!auth(b))return{ok:false,error:'auth'}; return{ok:true,pws:Object.entries(pws).map(([n,p])=>[+n,p])};
