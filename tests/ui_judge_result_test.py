@@ -118,9 +118,9 @@ with sync_playwright() as p:
     want = [(x['i'], x['rank'], x['tot']) for x in exp]
     got = [(q['i'], q['rank'], q['total']) for q in j['preview']]
     chk(got == want, f'관리자 미리보기 순위·합계 = 따로 계산한 값 {want} (실제 {got})')
-    for _ in range(3):
+    for _k in range(1, 4):
         adm.click('[data-testid=act-reveal-next]')
-        adm.wait_for_timeout(1100)
+        scr.wait_for_function(f"()=>document.querySelectorAll('[data-testid=final-row]').length==={_k}", timeout=9000)
     rows = scr.locator('[data-testid=final-row]')
     chk(rows.count() == 3, '3위까지 공개 → 순위표 3행')
     body = scr.inner_text('body')
@@ -154,9 +154,9 @@ with sync_playwright() as p:
     chk(adm.input_value('[data-testid=judge-vote-weight]') == '50', '심사 50 입력 → 투표 50 자동')
     adm.click('[data-testid=judge-save]')
     adm.wait_for_function("()=>document.querySelector('[data-testid=judge-msg]').textContent.includes('투표 50%')", timeout=8000)
-    for _ in range(3):
+    for _k in range(1, 4):
         adm.click('[data-testid=act-reveal-next]')
-        adm.wait_for_timeout(1100)
+        scr.wait_for_function(f"()=>document.querySelectorAll('[data-testid=final-row]').length==={_k}", timeout=9000)
     chk(api('getState')['reveal']['targetReady'] is True, '3위 공개 완료 → 대상 발표 가능 상태')
 
     # 6) 우승자 화면

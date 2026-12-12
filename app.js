@@ -216,7 +216,9 @@ async function guestTick(tableNo){
   if(k==='quiz:open' && answered) return guestDone(body, '✅ 제출 완료!', '정답 공개를 기다려 주세요');
   if(k==='quiz:closed') return guestDone(body, '⏰ 답 입력이 마감되었습니다', '스크린에서 정답을 확인해 주세요');
   if(k==='result' || k==='winner') return guestDone(body, '🏆 결과 발표 중', '스크린을 봐 주세요');
-  if(k==='credits' || k==='credits_loop') return guestDone(body, '🎬 축하 인사 중', '잠시 후 마지막 인사말과 함께 페이지를 떠날 수 있습니다');
+  if(k==='credits' || k==='credits_loop') return creditsLoopOf(st)
+    ? guestDone(body, '❤️ 함께해 주셔서 감사합니다', '스크린에 이번 행사를 후원해 주신 분들이 소개됩니다. 맛있게 드세요!')
+    : guestDone(body, '❤️ 올해 한 해 수고 많으셨습니다', '함께해 주셔서 감사합니다. 즐거운 연말 보내세요!');
   if(k==='songmain') return guestDone(body, '🎤 가왕전이 곧 시작됩니다', '투표가 열리면 이 화면에 팀 목록이 나옵니다');
   if(k==='quizmain') return guestDone(body, '❓ 퀴즈가 곧 시작됩니다', '문제가 나오면 이 화면에서 바로 답할 수 있습니다');
   if(k==='credits') return creditsLoopOf(st)
@@ -513,7 +515,7 @@ function adminMain(pin){
             <label class="cr-f">후원자 목록 <small>한 줄에 한 분 · "이름 - 내용" 형식 · 번호는 있어도 자동으로 지웁니다</small>
               <textarea id="crList" rows="14" spellcheck="false" data-testid="credits-list"></textarea></label>
             <label class="cr-f">마지막 인사 <small>줄을 바꾸면 화면에서도 줄이 바뀝니다</small>
-              <textarea id="crEnd" rows="2" maxlength="120" data-testid="credits-end-input"></textarea></label>
+              <textarea id="crEnd" rows="2" maxlength="120" data-testid="credits-end"></textarea></label>
             <label class="cr-f cr-speed">올라가는 속도
               <select id="crSpeed" data-testid="credits-speed"><option value="slow">느리게</option><option value="normal" selected>보통</option><option value="fast">빠르게</option></select></label>
             <p class="cr-count" id="crCount" data-testid="credits-count"></p>
@@ -1381,6 +1383,7 @@ function screenBuild(kind, st){
     v.addEventListener('playing', ()=>{ const w = document.getElementById('sWait'); if(w) w.style.display='none'; });
     setTimeout(()=>{ if(v.readyState<2) showWait(); }, 2500);
   }
+  if(kind==='credits') creditsStart(creditsData(st));
 }
 function screenUpdate(kind, st){
   const teams = st.teams || [];
@@ -1524,17 +1527,19 @@ function crDelay(C){
 }
 /* 마무리(후원 크레딧) 화면 — 중앙축 기준 2열 대칭. 왼쪽 열은 오른쪽 정렬, 오른쪽 열은 왼쪽 정렬. */
 function creditsHtml(d){
-  const items = d.items || [];
-  const left = items.filter((_,i)=> i%2===0);
-  const right = items.filter((_,i)=> i%2===1);
-  const line = (x, cls)=>`<div class="cr-item ${cls}"><span class="nm">${esc(x.name||'')}</span>${x.detail?`<span class="dt">${esc(x.detail)}</span>`:''}</div>`;
-  const col = (arr, cls)=>`<div class="cr-col ${cls}">${arr.map(x=>line(x, cls)).join('')}</div>`;
-  return `<div class="s-credits" data-testid="screen-credits">
-      ${d.heading ? `<p class="cr-head">${esc(d.heading)}</p>` : ''}
-      ${d.title ? `<h1 class="cr-title">${esc(d.title)}</h1>` : ''}
-      <div class="cr-scroll${d.loop?' loop':''}" data-testid="credits-scroll" style="${crDelay(d)}">
-        <div class="cr-cols">${col(left,'l')}${col(right,'r')}</div>
-        ${d.end ? `<div class="cr-end" data-testid="credits-end">${esc(d.end)}</div>` : ''}
+  const rows = d.items.map(x => x.detail
+    ? `<div class="cr-row" data-testid="credit-row"><span class="cr-nm">${esc(x.name)}</span><span class="cr-dt">${esc(x.detail)}</span></div>`
+    : `<div class="cr-row one" data-testid="credit-row"><span class="cr-nm">${esc(x.name)}</span></div>`).join('');
+  const flakes = Array.from({length:22}, ()=>'<i></i>').join('');
+  /* 줄바꿈을 직접 넣었으면 그대로, 아니면 문장 끝(. ! ?) 뒤에서 줄을 바꾼다 — '다.' 만 다음 줄로 넘어가는 일을 막는다 */
+  const endTxt = /\n/.test(d.end) ? d.end : d.end.replace(/([.!?。])\s+(?=\S)/g, '$1\n');
+  const endHtml = esc(endTxt).replace(/\s*\n\s*/g, '<br>');
+  return `<div class="cr-sky"><div class="cr-snow">${flakes}</div><div class="cr-glow"></div></div>
+    <div class="cr-view" id="crView" data-testid="credits-view">
+      <div class="cr-track" id="crTrack">
+        <section class="cr-card" id="crHead"><p class="cr-heading" data-testid="credits-heading-text">${esc(d.heading)}</p>${ORN}<h1 class="cr-title" data-testid="credits-title-text">${esc(d.title)}</h1></section>
+        <section class="cr-list" id="crList2">${rows}</section>
+        <section class="cr-card cr-endc" id="crEndC"><div class="cr-end" data-testid="credits-end-text">${endHtml}</div>${ORN}<p class="cr-sign">${esc(d.heading)}</p></section>
       </div>
     </div>`;
 }
@@ -1601,7 +1606,57 @@ function creditsSig(st){
   return '|' + JSON.stringify([d.heading, d.title, d.items, d.end, d.loop, d.speed, d.startedAt]);
 }
 /* 화면 쪽 크레딧은 CSS 애니메이션(2열 대칭)으로 간다 — JS raf 는 필요 없다. */
-function creditsStop(){ /* CSS 애니메이션이라 정지할 것 없음 */ }
+function creditsStop(){ if(CR.raf) cancelAnimationFrame(CR.raf); CR.raf = 0; window.__credits = null; }
+/* 관리자: 내용 편집·미리보기·저장 */
+const CR = { raf:0, t0:0, key:'' };function creditsStart(d){
+  creditsStop();
+  const view = document.getElementById('crView'), track = document.getElementById('crTrack');
+  const root = document.querySelector('[data-testid=screen-root]');
+  if(!view || !track) return;
+  /* 이 내용을 처음 본 시각 — 같은 내용이면 새로고침해도 이어서 */
+  const key = creditsSig({credits:d});
+  let t0 = +(sessionStorage.getItem('sn_cr_t0')||0);
+  if(sessionStorage.getItem('sn_cr_key')!==key || !t0 || Date.now()-t0 > 6*3600e3){
+    t0 = Date.now();
+    /* 서버가 시작 시각(startedAt, ms)을 주면 그 시각 기준으로 계산해 여러 스크린이 같은 위치에서 돈다
+       (나중에 켠 스크린도 지금 위치부터). PC 시계가 서버보다 늦어 미래 시각이 되면 지금부터, 6시간 넘게 지난 값은 무시. */
+    const sa = +d.startedAt;
+    if(sa > 1e12){ const lag = Date.now() - sa; if(lag > 0 && lag < 6*3600e3) t0 = sa; }
+    sessionStorage.setItem('sn_cr_key', key); sessionStorage.setItem('sn_cr_t0', String(t0));
+  }
+  CR.t0 = t0;
+  const geo = ()=>{
+    const vh = view.clientHeight;
+    const endC = document.getElementById('crEndC');
+    const y1 = Math.max(0, endC.offsetTop + endC.offsetHeight/2 - vh/2);
+    const v = CR_SPEED[d.speed] * vh / 1080;
+    return {vh, y1, v, scrollT: y1 / v};
+  };
+  let G = geo();
+  window.addEventListener('resize', ()=>{ G = geo(); }, {once:true});
+  if(document.fonts && document.fonts.ready) document.fonts.ready.then(()=>{ G = geo(); });
+  const head = document.getElementById('crHead');
+  const frame = ()=>{
+    if(!track.isConnected){ CR.raf = 0; return; }
+    let t = (Date.now() - CR.t0)/1000;
+    const cycle = CR_HOLD + G.scrollT + CR_END_HOLD + CR_FADE;
+    let loopN = 0;
+    if(d.loop && t >= cycle){ loopN = Math.floor(t / cycle); t = t % cycle; }
+    let y, phase, op = 1;
+    if(t < CR_HOLD){ y = 0; phase = 'title'; }
+    else if(t < CR_HOLD + G.scrollT){ y = (t - CR_HOLD) * G.v; phase = 'scroll'; }
+    else { y = G.y1; phase = 'end';
+      if(d.loop && t > CR_HOLD + G.scrollT + CR_END_HOLD){ phase = 'fade'; op = Math.max(0, 1 - (t - CR_HOLD - G.scrollT - CR_END_HOLD)/CR_FADE); } }
+    track.style.transform = `translate3d(0,${-Math.round(y*10)/10}px,0)`;
+    track.style.opacity = op;
+    head.classList.toggle('in', t > 0.05);
+    if(root && root.dataset.phase !== phase) root.dataset.phase = phase;
+    window.__credits = {phase, y, y1:G.y1, t, loopN, startedAt:CR.t0, loop:d.loop, items:d.items.length};
+    CR.raf = requestAnimationFrame(frame);
+  };
+  CR.raf = requestAnimationFrame(frame);
+}
+
 /* 관리자: 내용 편집·미리보기·저장 */
 const CRE = { loaded:false, old:false, dirty:false, saved:null, timer:0 };
 function creditsForm(){

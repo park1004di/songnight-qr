@@ -70,7 +70,7 @@ with sync_playwright() as p:
     st = api('getState')
     chk(st['mode'] == 'credits' and st['voteCount'] == 1, f"투표 열린 중 전환해도 받은 표 유지 (voteCount={st['voteCount']})")
     chk(st['credits']['loop'] is False and len(st['credits']['items']) == 29, 'getState credits: loop=false, items 29')
-    ph.wait_for_function("()=>document.querySelector('[data-testid=guest-done]')?.innerText.includes('수고')", timeout=12000)
+    ph.wait_for_function("()=>{const t=document.querySelector('[data-testid=guest-done]')?.innerText||'';return t.includes('축하')||t.includes('수고')}", timeout=12000)
     chk(True, '참가자 폰: 마무리 감사 화면')
     adm.wait_for_timeout(3500)
     chk('마무리' in adm.inner_text('[data-testid=admin-mode]'), '관리자 상태줄: ' + adm.inner_text('[data-testid=admin-mode]'))

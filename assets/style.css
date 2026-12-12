@@ -563,3 +563,68 @@ body.admin .qe-btns .btn{margin:0;max-width:none}
 .cp-e{text-align:center;margin-top:10px;color:#fff7e0;font-weight:800}
 @media (max-width:560px){.cr-acts{grid-template-columns:1fr}}
 
+
+
+/* ===== 크레딧 화면(엔딩) ===== */
+
+/* ===== 후원자 영상 (엔딩 크레딧) — 1920×1080 기준, 크기는 vh 로 화면 높이에 맞춘다 (1vh = 10.8px) =====
+   검은~짙은 남색 밤하늘, 금빛 포인트, 은은한 눈송이. 가운데 금색 세로선 기준 왼쪽 이름(오른쪽 정렬) · 오른쪽 내용(왼쪽 정렬). */
+.s-frame.credits{padding:0;background:radial-gradient(ellipse 90% 70% at 50% 110%,#16244e 0%,#0a1230 45%,#03050f 100%)}
+.s-frame.credits .s-inner{border:0;outline:0;border-radius:0;padding:0;background:transparent;box-shadow:none;justify-content:flex-start}
+.s-frame.credits .s-inner::before,.s-frame.credits .s-inner::after{display:none}
+body.screen:has(.s-frame.credits)::before{display:none}
+.cr-sky{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.cr-glow{position:absolute;left:50%;top:-30vh;width:120vh;height:60vh;transform:translateX(-50%);
+  background:radial-gradient(ellipse at center,rgba(232,200,119,.16),transparent 70%)}
+.cr-snow i{position:absolute;top:-4vh;width:.7vh;height:.7vh;border-radius:50%;background:rgba(255,250,235,.85);
+  box-shadow:0 0 1vh rgba(255,236,190,.6);opacity:0;animation:crSnow linear infinite;will-change:transform}
+.cr-snow i:nth-child(3n){width:.45vh;height:.45vh;background:rgba(255,222,150,.9)}
+.cr-snow i:nth-child(4n){width:1vh;height:1vh;background:rgba(255,255,255,.55)}
+.cr-snow i:nth-child(5n){width:.35vh;height:.35vh;background:#ffe6a8;box-shadow:0 0 1.4vh 2px rgba(255,215,130,.7);animation-name:crTwinkle}
+.cr-snow i:nth-child(1){left:3%;animation-duration:19s;animation-delay:-2s}.cr-snow i:nth-child(2){left:8%;animation-duration:24s;animation-delay:-11s}
+.cr-snow i:nth-child(3){left:13%;animation-duration:17s;animation-delay:-6s}.cr-snow i:nth-child(4){left:18%;animation-duration:27s;animation-delay:-15s}
+.cr-snow i:nth-child(5){left:22%;top:22%;animation-duration:5s;animation-delay:-1s}.cr-snow i:nth-child(6){left:27%;animation-duration:21s;animation-delay:-8s}
+.cr-snow i:nth-child(7){left:31%;animation-duration:25s;animation-delay:-18s}.cr-snow i:nth-child(8){left:36%;animation-duration:18s;animation-delay:-4s}
+.cr-snow i:nth-child(9){left:40%;animation-duration:23s;animation-delay:-13s}.cr-snow i:nth-child(10){left:9%;top:64%;animation-duration:6s;animation-delay:-3s}
+.cr-snow i:nth-child(11){left:60%;animation-duration:20s;animation-delay:-9s}.cr-snow i:nth-child(12){left:64%;animation-duration:26s;animation-delay:-20s}
+.cr-snow i:nth-child(13){left:69%;animation-duration:17s;animation-delay:-7s}.cr-snow i:nth-child(14){left:73%;animation-duration:22s;animation-delay:-16s}
+.cr-snow i:nth-child(15){left:88%;top:38%;animation-duration:4.5s;animation-delay:-2s}.cr-snow i:nth-child(16){left:78%;animation-duration:19s;animation-delay:-5s}
+.cr-snow i:nth-child(17){left:83%;animation-duration:28s;animation-delay:-22s}.cr-snow i:nth-child(18){left:87%;animation-duration:18s;animation-delay:-10s}
+.cr-snow i:nth-child(19){left:92%;animation-duration:24s;animation-delay:-14s}.cr-snow i:nth-child(20){left:76%;top:80%;animation-duration:5.5s;animation-delay:-4s}
+.cr-snow i:nth-child(21){left:46%;animation-duration:30s;animation-delay:-25s}.cr-snow i:nth-child(22){left:96%;animation-duration:21s;animation-delay:-3s}
+.cr-view{position:relative;z-index:1;width:100%;height:100%;overflow:hidden;
+  -webkit-mask-image:linear-gradient(180deg,transparent 0,#000 9%,#000 91%,transparent 100%);mask-image:linear-gradient(180deg,transparent 0,#000 9%,#000 91%,transparent 100%)}
+.cr-track{position:absolute;left:0;right:0;top:0;will-change:transform,opacity}
+.cr-card{height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:0 6vw}
+.cr-heading{font-family:'Nanum Myeongjo','Noto Serif CJK KR',serif;font-weight:800;font-size:8.4vh;line-height:1.2;letter-spacing:.3vh;
+  background:linear-gradient(180deg,#fff7d6 0%,#f3d58a 38%,#b9862f 58%,#f6dc94 80%,#c99a44 100%);-webkit-background-clip:text;background-clip:text;color:transparent;
+  filter:drop-shadow(0 .4vh 0 #5a3d10) drop-shadow(0 .8vh 1.6vh rgba(0,0,0,.7))}
+.cr-card .s-orn{margin:2.4vh 0}
+.cr-title{font-weight:800;font-size:7vh;line-height:1.25;color:#fff6e6;text-shadow:0 0 3vh rgba(232,200,119,.45),0 .4vh 1vh rgba(0,0,0,.6)}
+.cr-list{position:relative;display:flex;flex-direction:column;gap:3.4vh;padding:4vh 0 6vh}
+.cr-list::before{content:"";position:absolute;left:50%;top:0;bottom:0;width:2px;transform:translateX(-50%);
+  background:linear-gradient(180deg,transparent,rgba(232,200,119,.75) 4%,rgba(232,200,119,.75) 96%,transparent)}
+.cr-row{display:grid;grid-template-columns:1fr 1fr;column-gap:7vh;align-items:baseline;padding:0 5vw}
+.cr-nm{grid-column:1;text-align:right;font-size:5vh;font-weight:800;line-height:1.3;color:#fffaf0;word-break:keep-all;text-shadow:0 .3vh .8vh rgba(0,0,0,.7)}
+.cr-dt{grid-column:2;text-align:left;font-size:4.6vh;font-weight:700;line-height:1.35;color:var(--gold2);word-break:keep-all;overflow-wrap:anywhere;text-shadow:0 .3vh .8vh rgba(0,0,0,.7)}
+.cr-row.one{grid-template-columns:1fr}
+.cr-row.one .cr-nm{grid-column:1;text-align:center;position:relative;z-index:1;justify-self:center;padding:0 2vh;background:radial-gradient(ellipse at center,#060a1c 55%,transparent 75%)}
+.cr-endc{height:100vh}
+.cr-end{font-family:'Nanum Myeongjo','Noto Serif CJK KR',serif;font-weight:800;font-size:9vh;line-height:1.45;word-break:keep-all;color:#fff7e0;
+  text-shadow:0 0 4vh rgba(232,200,119,.55),0 .5vh 1.2vh rgba(0,0,0,.7)}
+.cr-sign{font-size:3.6vh;font-weight:700;color:var(--gold2);letter-spacing:.4vh}
+[data-phase=end] .cr-end{animation:crEndGlow 3s ease-in-out infinite alternate}
+
+/* 관리자: 후원자 영상 패널 */
+.a-credits{margin:0 0 22px;padding:14px;border:1.5px solid var(--gold);border-radius:12px;background:rgba(10,18,48,.45)}
+.cr-acts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0 6px}
+.cr-acts .btn{margin:0;font-size:16px;padding:14px 8px}
+.cr-edit{margin-top:10px}
+.cr-edit-btn{width:100%;margin-top:6px}
+.cr-f{display:flex;flex-direction:column;gap:4px;margin:10px 0;font-weight:700;color:var(--cream);font-size:15px}
+.cr-f small{font-weight:500;opacity:.8;font-size:12.5px}
+.cr-f input,.cr-f textarea,.cr-f select{font:inherit;font-weight:500;font-size:16px;color:#fff;background:rgba(0,0,0,.35);border:1.5px solid rgba(212,175,94,.6);border-radius:8px;padding:10px}
+.cr-f textarea{line-height:1.5;resize:vertical}
+.cr-speed{flex-direction:row;align-items:center;gap:10px}
+.cr-count{font-size:14px;color:var(--cream);margin:6px 0}.cr-count b{color:var(--gold2)}
+.cr-prev{max-height:340px;overflow:auto;padding:12px;border-radius:10px;background:#050917;border:1px solid rgba(212,175,94,.35);margin-bottom:10px;font-size:14px}
