@@ -1,7 +1,15 @@
 # Apps Script 백엔드 버전 안내 + 배포 절차
 
 > 2026 송년회 QR 시스템 · 2026-12-11 기준
-> **배포본: `docs/apps-script-backend.js` (파일 딱 하나 — 표기 `v15-score`)** — `?action=version` 이 `v15-score` 이면 반영 완료
+> **배포본: `docs/apps-script-backend.js` (파일 딱 하나 — 표기 `v15-reveal`)** — `?action=version` 이 `v15-reveal` 이면 반영 완료
+> v15-reveal = v15-score + **결과 공개 방식 개편 + 마무리(후원 크레딧) 화면**
+> 　· ★ 점수 비노출: result·winner 모드의 getState 응답에 점수 필드가 아예 없다(final 은 rank·team·song 만). 가리는 게 아니라 '서버 응답에 없는 것'. 내부 계산은 관리자 전용 getJudge 미리보기에만 남는다.
+> 　· ★ 공개는 3위까지 한 단계씩: 상태에 revealStep 이 생기고, 관리자가 '다음 순위 공개'를 누를 때마다 낮은 순위부터 한 칸씩 공개된다. '대상 발표' 버튼으로 1위만.
+> 　· ★ 마무리(엔딩 크레딧): mode 'credits' 일 때만 `credits:{heading, title, items:[{name,detail}], end, loop}` 를 내려준다. 점수·상금 표는 절대 포함하지 않는다.
+> 　· ★ 크레딧 파싱 규칙은 `docs/parse-credits.js` (클과장 제공 ES5) 를 서버에 '한 글자도 그대로' 넣었다. 관리자 미리보기도 같은 함수 → 미리보기와 스크린이 어긋나지 않는다.
+> 　  저장: 관리자 전용 `setCredits {heading, title, credits(원문), end}` · 읽기: 관리자 전용 `getCredits`(원문 그대로 반환).
+> 　  화면 모드: `setMode {mode:'credits', loop:true|false}` — loop=true 가 '🎬 후원자 영상(반복)'(무한), false 가 '🎬 마무리 화면'(1회·마지막 인사에서 멈춤). '대기 화면으로' 로 언제든 빠져나온다.
+> 　· selftest 13항목(점수 투표 형식 · 공개 단계 · 점수 비노출 점검 추가).
 > v15-score = v14(현재 운영) + **가왕전 투표를 '테이블당 1팀 1표' → '팀마다 1~10점'으로 변경**
 > 　· vote 는 `scores`(팀 수만큼 1~10 정수, 모든 팀 필수)만 받고, 옛 형식(`team` 하나)은 `old format` 으로 거부. 테이블당 1회·수정 불가는 그대로.
 > 　· 집계: 팀별 평균 = 점수 합 ÷ 낸 테이블 수. 투표점수 = 평균 ÷ 10 × 투표 비율(만점 대비), 심사점수 = 심사 ÷ 100 × 심사 비율. 동점은 심사 높은 팀, 그래도 같으면 공동 순위.
@@ -18,7 +26,7 @@
 > ② 그 위 v11-qedit = 관리자 화면에서 퀴즈 문제 추가·수정·삭제·순서 변경(saveQuestion·deleteQuestion·moveQuestion)
 > ③ 그 위 v10-final = 투표 중 득표수 비공개(최종 결과에서만 공개) + 투표 완료 테이블 목록(`votedTables`, 관리자 미투표 표시용)
 > ④ 상태 반영 5초(관리자가 "투표 열기" 를 눌러도 폰이 1분 기다리지 않음) ⑤ 투표 원장(sheet) 재확인(1표 규칙의 마지막 방어선)
-> 추가 확인: `?action=selftest` → **데이터를 바꾸지 않고** 10항목 점검(시트·모드·팀·득표 일치·비밀번호 40개·문제 목록·PIN·**답안 공개 규칙**·캐시·락)
+> 추가 확인: `?action=selftest` → **데이터를 바꾸지 않고** 13항목 점검(시트·모드·팀·득표 일치·비밀번호 40개·문제 목록·PIN·**답안 공개 규칙**·캐시·락)
 > **사용 금지: `docs/apps-script-backend-v8fast.js` (= v8-fast)** — 투표·정답 쓰기에 잠금이 없어 동시 제출 시 유실(tools/test-v9-concurrency.js 로 재현). **배포 금지**, 참고용으로만 보관
 > **롤백: `docs/apps-script-backend-v7.js`** — 예전 버전(느림)
 
@@ -47,7 +55,7 @@
 2. https://script.google.com → 기존 "2026 송년회 QR" 스크립트 열기.
 3. 편집기 기존 코드 **전부 지우고** 복사한 코드 붙여넣기 → 저장(Ctrl+S).
 4. 배포관리 → 새 버전 → 연필 → 버전 "새 버전" → 배포. (배포 대상·URL은 그대로)
-5. 아래 주소로 확인 → `{"ok":true,"version":"v15-score",...}` 이면 끝.
+5. 아래 주소로 확인 → `{"ok":true,"version":"v15-reveal",...}` 이면 끝.
    https://script.google.com/macros/s/AKfycbwx_appi5DMa-pJ_s-Zu-lSpWpxsOiYxPaXG1qOsUqRrWn3mr0lAe2098vgJ67CDavHjg/exec?action=version
 
 붙여넣어도 **팀명·노래곡·출제 중 문제·빠른 정답 순위·테이블 비밀번호는 유지**됩니다.
@@ -92,7 +100,7 @@ v15 는 표 형식이 바뀌므로 배포 직후 관리자에서 **초기화(see
 | 투표 완료 테이블 목록 | `votedTables` (관리자 미투표 표시용) | **동일** |
 | 관리자 문제 편집 | 있음 (saveQuestion·deleteQuestion·moveQuestion · 최대 50문제) | **동일** |
 | 테이블별 답안(`answers`) | **없음** | **있음** — 퀴즈 마감(정답 공개) 뒤에만 채워짐 · 받는 중엔 빈 배열 |
-| `selftest` 액션 | 있음 (9항목, 데이터 무변경) | **있음 (10항목)** — '답안 공개 규칙' 항목 추가 |
+| `selftest` 액션 | 있음 (9항목, 데이터 무변경) | **있음 (13항목)** — '답안 공개 규칙' 항목 추가 |
 | 배포 확인 문자열 | `v11-qedit` | `v14` (v13 + 받는 중 정답 비공개) |
 | 심사위원 점수·결과 공개·우승자 | 없음 | 있음 — `setJudgeScores`·`getJudge` (관리자 PIN) |
 

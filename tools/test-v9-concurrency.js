@@ -161,8 +161,11 @@ const PWS = {}; (call('listTablePws', { pin: '1226' }).pws || []).forEach(r => {
 function tally(back) {
   call('setMode', { pin: '1226', mode: 'result', open: 'true' });
   const st = call('getState', {});
+  /* v15-reveal: 화면 응답에는 점수가 없다 → 집계 확인은 관리자 전용 getJudge 미리보기로 한다 */
+  const j = call('getJudge', { pin: '1226' });
+  const prev = j.preview || [];
   if (back) call('setMode', { pin: '1226', mode: back.mode, open: back.open });
-  return st;
+  return { ok: st.ok === true, votes: prev.map(x => x.avg), final: prev, st: st };
 }
 
 /* v15: 팀마다 1~10점. 테이블 n 은 (n%5)번 팀에 10점, 나머지 팀에 1점을 준다
@@ -181,7 +184,7 @@ const st1 = tally({ mode: 'vote', open: 'true' });
 const sum = (st1.votes || []).reduce((a, b) => a + b, 0);
 ok('40표 요청 모두 성공 응답', vok === 40, '성공 ' + vok + '/40 · 오답 ' + JSON.stringify(vres.filter(r => r.ok !== true).slice(0, 3)));
 ok('팀별 평균 2.8 · 팀마다 40테이블 (표 유실 없음)', avgOk(st1), '평균 ' + JSON.stringify(st1.votes));
-ok('투표 수 40', Number(st1.voteCount) === 40, 'voteCount=' + st1.voteCount);
+ok('투표 수 40', Number(st1.st.voteCount) === 40, 'voteCount=' + st1.st.voteCount);
 
 /* ---------------- 2) 같은 테이블 40표 동시 중복 투표 ---------------- */
 section('2) 이미 투표한 40테이블이 다시 동시 투표');

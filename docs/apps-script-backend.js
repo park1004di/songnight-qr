@@ -332,7 +332,7 @@ function initStateProps() {
     mode: 'idle_closed', question: '', pin: DEFAULT_PIN,
 teams: '1팀|2팀|3팀|4팀|5팀|6팀', songs: '|||||', highlightTeam: '', revealStep: 0,
     credits: DEFAULT_CREDITS, creditsHeading: DEFAULT_CREDITS_HEADING,
-    creditsTitle: DEFAULT_CREDITS_TITLE, creditsEnd: DEFAULT_CREDITS_END, creditsLoop: false
+    creditsTitle: DEFAULT_CREDITS_TITLE, creditsEnd: DEFAULT_CREDITS_END, creditsLoop: 'false'
   }));
 }
 function stateMap() { return propJson('SN_STATE', {}); }
@@ -515,9 +515,18 @@ function buildView() {
     view.prize = judgePrize(m);
   }
   /* ★ 마무리(엔딩 크레딧) 화면: mode 'credits' 일 때만 이름·후원 내용을 내려준다.
+     형식: credits:{heading, title, items:[{name, detail}], end, loop}
+       heading = '[2026 미얀마 한인회 송년의 밤]' , title = '❤️함께해주시는 분들❤️'
+       loop = true 면 무한 반복(식사 중), false 면 한 번 올라가고 마지막 인사에서 멈춤.
      점수·상금 표(최우수 70만·우수 30만·참가상 3명 각 10만)는 절대 포함하지 않는다. */
-  if (parts[0] === 'credits') {
+  if (parts[0] === 'credits' || parts[0] === 'credits_loop') {
     view.credits = creditsOf(m);
+    view.credits.startedAt = Number(m.creditsStartedAt || 0);
+    /* 옛 화면 호환: mode 'credits_loop' 면 무조건 반복 */
+    if (parts[0] === 'credits_loop') view.credits.loop = true;
+    /* ★ 정식 필드는 'heading'. 옛 화면(app.js 의 C.head)이 아직 'head' 를 읽는 동안만 함께 보낸다.
+       화면이 heading 으로 바꾸면 이 줄은 지워도 된다. */
+    view.credits.head = view.credits.heading;
   }
   try { cache().put(VIEW_KEY, JSON.stringify(view), VIEW_TTL); } catch (x) { /* 캐시 실패는 무시 */ }
   return view;
@@ -609,9 +618,18 @@ function setMode(b) {
      · '대상 발표(우승자 화면)' 로 넘어갈 때도 공개 단계는 그대로 둔다(2위 이름이 새어나가지 않게)
      · 다른 모드로 나가면 공개 단계는 0 으로 되돌린다 */
   if (base !== 'winner') m.revealStep = 0;
+  /* ★ 크레딧(마무리) 화면:
+     · mode 'credits' + loop=true  → '🎬 후원자 영상(반복)' (식사 중 틀어두는 무한 반복)
+     · mode 'credits' + loop=false → '🎬 마무리 화면' (한 번 올라가고 마지막 인사에서 멈춤)
+     · '대기 화면으로'(idle)로 나가면 언제든 빠져나온다.
+     loop 은 상태에 저장해 두고 getState 의 credits.loop 로 내려준다. */
+  if (base === 'credits') {
+    m.creditsLoop = (String(b.loop).toLowerCase() === 'true' || String(b.loop) === '1' || String(b.loop) === 'yes') ? 'true' : 'false';
+    m.creditsStartedAt = Date.now();     /* 시작 시각 — 여러 화면이 같은 타이밍으로 흐르도록 */
+  }
   propSet('SN_STATE', JSON.stringify(m));
   refreshView();
-  return { ok: true, mode: key, revealStep: Number(m.revealStep || 0) };
+  return { ok: true, mode: key, revealStep: Number(m.revealStep || 0), loop: m.creditsLoop === 'true' };
 }
 function nextQuestion(b) {
   ensureInit();
@@ -802,8 +820,12 @@ function seedDemo(b) {
   setState('judge', '[]'); setState('voteWeight', 50); setState('prize', '');
   setState('revealStep', 0);
   setState('credits', DEFAULT_CREDITS);
+  setState('creditsHeading', DEFAULT_CREDITS_HEADING);
+  setState('creditsHeadingSet', false);
   setState('creditsTitle', DEFAULT_CREDITS_TITLE);
+  setState('creditsTitleSet', false);
   setState('creditsEnd', DEFAULT_CREDITS_END);
+  setState('creditsLoop', 'false');
   /* 미러도 같이 초기화 */
   propSetJson('SN_MIRROR_V', { v: MIRROR_VERSION, tables: {}, count: 0 });
   propSetJson('SN_MIRROR_Q', { v: MIRROR_VERSION, qid: '', items: [] });
@@ -1052,14 +1074,18 @@ function exportFinal(b) {
   return { ok: true, rows: rows.length, sheet: 'finalresult', at: new Date().toISOString() };
 }
 /* ---------- 마무리(엔딩 크레딧) ---------- */
-/* 대표님이 보낸 29개 목록 — 시드 기본값('초기화하기' 를 눌러도 그대로 나온다) */
+/* 대표님이 보낸 29개 목록(원문 그대로) — 시드 기본값('초기화하기' 를 눌러도 그대로 나온다).
+   원문 첫 줄 '[2026 미얀마 한인회 송년의 밤]' = heading, 둘째 줄 '❤️함께해주시는 분들❤️' = title.
+   아래 parseCredits() 가 이 원문을 항목으로 쪼갠다(파싱 규칙은 docs/parse-credits.js 참고). */
+const DEFAULT_CREDITS_HEADING = '2026 미얀마 한인회 송년의 밤';
 const DEFAULT_CREDITS_TITLE = '❤️함께해주시는 분들❤️';
 const DEFAULT_CREDITS_END = '올해 한 해 수고 많으셨습니다. 감사합니다.';
 const DEFAULT_CREDITS = [
   '[2026 미얀마 한인회 송년의 밤]',
+  '❤️함께해주시는 분들❤️',
   '1. 한인회 서원호 회장 - 대한항공 서울 왕복 티켓 1매',
-  '2. 서호그룹 서원호 회장 - 1,000만 짯',
-  '3. 수랏간 한식당- 200만짯',
+  '2. 서호그룹 서원호 회장 -  1,000만 짯',
+  '3.  수랏간 한식당- 200만짯',
   '4. 지니투어 박찬수 대표 -200만짯',
   '5. 봉제협회 - 300만짯',
   '6. 한인회 김원석 부회장 -200만짯',
@@ -1070,11 +1096,11 @@ const DEFAULT_CREDITS = [
   '11. JBJ GLOBAL 정분자 회장 - 고급이불 10개(400만짯 상당)',
   '12. 로얄 KTV 최장훈 대표 로얄 노래방 사용권 10만짯 쿠폰 10장',
   '13. 김진란-유진(톱테이 대표): 김치 400인분',
-  '14. 다문화 가족 협회-300만짯',
+  '14.다문화 가족 협회-300만짯',
   '15. 리얼스타 이수원 대표',
-  '    협찬 200만쨧',
+  '     협찬 200만쨧',
   '16. 그린가멘 이한철 이사',
-  '    협찬 100 만짯',
+  '     협찬 100 만짯',
   '17. 파리지엥 박구영 대표 200만짯',
   '18. 요진미얀마 황성택 법인장 100만짯',
   '19. 양곤시니어클럽 200만짯',
@@ -1089,62 +1115,78 @@ const DEFAULT_CREDITS = [
   '28. 채움 한은희 대표-100만짯',
   '29. 라온 미얀마 강연희 대표-100만짯'
 ].join('\n');
-/* 대표님이 한 칸에 붙여넣는 원문 → 항목 구조로 파싱한다(화면은 렌더만 한다).
-   규칙:
-     · 줄바꿈으로 나눈다.
-     · 숫자로 시작하는 줄('1.' '10.' 등)이 새 항목의 시작.
-     · 숫자로 시작하지 않는 줄은 직전 항목에 이어붙임(예: '15. 리얼스타 이수원 대표' + '협찬 200만짯').
-     · 항목 안에서 첫 번째 ' - '(또는 '–')를 기준으로 왼쪽(이름·단체) / 오른쪽(후원 내용) 분리.
-       구분자가 없으면 전체를 왼쪽에 넣고 오른쪽은 빈칸.
-     · 표시용 앞의 'N.' 번호는 제거(영화 크레딧 스타일). 순서는 그대로.
-     · 첫 줄 '[2026 미얀마 한인회 송년의 밤]' 처럼 대괄호 줄은 head(타이틀)로 따로 뽑는다.
-     · 항목이 나오기 전의 숫자 없는 줄은 title(❤️함께해주시는 분들❤️ 같은 것)로 본다. */
-function creditsParse(raw) {
-  const text = String(raw === null || raw === undefined ? '' : raw);
-  const lines = text.split(/\r\n|\r|\n/);
-  let head = '', title = '';
-  const items = [];
-  lines.forEach(function (rawLine) {
-    const line = String(rawLine === null || rawLine === undefined ? '' : rawLine).replace(/\s+$/, '').trim();
-    if (!line) return;
-    if (!items.length && !head && !title && /^\[.+\]$/.test(line)) { head = line.replace(/^\[/, '').replace(/\]$/, '').trim(); return; }
-    if (/^\d+\s*[.)]\s*/.test(line)) {
-      items.push({ left: line.replace(/^\d+\s*[.)]\s*/, '').trim(), right: '' });
-      return;
+/* ---------- 크레딧 파서(클과장 제공 ES5 함수 그대로) ----------
+   원본: docs/parse-credits.js — 첨부본과 '한 글자도 다르게' 동일하게 넣었다.
+   관리자 미리보기(화면 쪽)와 서버가 같은 함수를 써야 미리보기와 스크린이 어긋나지 않는다.
+   입력: 대표님이 한 칸에 붙여넣은 원문
+   출력: { title, subtitle, items:[{name, detail}] }
+     · title = 첫 줄 '[2026 미얀마 한인회 송년의 밤]' 의 괄호 안, subtitle = '❤️함께해주시는 분들❤️'
+     · '1\\.' '14.' 처럼 번호가 붙은 줄 = 새 항목. 번호는 표시에서 제거.
+     · '1\\.' 처럼 채팅 복사로 붙은 역슬래시(\\)는 제거.
+     · 번호 없는 줄은 앞 항목 내용에 이어붙임(15·16번처럼 들여쓴 줄).
+     · 이름/내용 구분: 한쪽만 띄운 '-' · ':' · 이름 안의 '-' 는 안잘림 · 구분자 없으면 직함 뒤 · 끝의 금액.
+   서버가 화면에 내보내는 이름은 heading(=title) · title(=subtitle) 로 바꿔서 내보낸다.
+   */
+function parseCredits(raw) {
+  var lines = String(raw || '').replace(/\r\n?/g, '\n').split('\n');
+  var out = { title: '', subtitle: '', items: [] };
+  var NUM = /^\s*\d+\s*[.)]\s*/;
+  var rows = [];
+  for (var i = 0; i < lines.length; i++) {
+    var orig = lines[i].replace(/\\/g, '');           /* 채팅 복사 때 붙는 '1\.' 의 \ 제거 */
+    var t = orig.trim();
+    if (!t) continue;
+    if (!rows.length && !out.items.length) {
+      var m = t.match(/^\[(.+)\]$/);
+      if (m && !out.title) { out.title = m[1].trim(); continue; }
+      if (/❤|♥|함께해/.test(t) && !out.subtitle && !NUM.test(t)) { out.subtitle = t; continue; }
     }
-    if (items.length) {
-      const it = items[items.length - 1];
-      it.left = it.left ? (it.left + ' ' + line).trim() : line;
-      return;
+    rows.push({ text: t, num: NUM.test(t), indent: /^\s/.test(orig) });
+  }
+  var numbered = false;
+  for (var j = 0; j < rows.length; j++) if (rows[j].num) { numbered = true; break; }
+  var cur = null;
+  for (var k = 0; k < rows.length; k++) {
+    var r = rows[k];
+    var cont = cur && (r.indent || (numbered && !r.num));
+    if (cont) {
+      cur.detail = cur.detail ? cur.detail + ' ' + r.text : r.text;
+      continue;
     }
-    if (!title) { title = line; return; }
-    items.push({ left: line, right: '' });
-  });
-  const out = items.map(function (it) {
-    const s = (it.left + (it.right ? ' ' + it.right : '')).trim();
-    const sp = splitCredit(s);
-    return sp || { name: s, detail: '' };
-  });
-  return { head: head, title: title, items: out };
+    cur = splitCredit(r.text.replace(NUM, ''));
+    out.items.push(cur);
+  }
+  return out;
 }
-/* 항목 안에서 왼쪽(이름·단체) / 오른쪽(후원 내용) 을 가르는 구분자.
-   ' - ' · '- ' · '-숫자' 만 구분자로 본다('김진란-유진' 처럼 이름 안의 하이픈은 안 잘린다). */
+/* 항목 하나를 이름(name) · 내용(detail)로 나누기 */
 function splitCredit(s) {
-  const t = String(s === null || s === undefined ? '' : s);
-  const re = /\s+[-–]\s+|\s*[-–]\s+|\s*[-–](?=\d)/g;
-  const m = re.exec(t);
-  if (!m) return null;
-  const left = t.slice(0, m.index).trim(), right = t.slice(m.index + m[0].length).trim();
-  if (!left || !right) return null;
-  return { name: left, detail: right };
+  s = s.trim();
+  var m;
+  /* 1) 구분자: 양쪽 중 한쪽이라도 띄운 '-', 또는 ':', 또는 숫자 바로 앞 '-'  (김진란-유진 같은 이름 속 '-'는 그대로) */
+  m = s.match(/^(.*?)(?:\s+-\s*|\s*-\s+|\s*:\s*|-(?=\s*\d))(.+)$/);
+  if (m && m[1].trim()) return { name: m[1].trim(), detail: m[2].trim() };
+  /* 2) 직함 뒤에서 나누기: '... 대표 200만짯', '(서동재 대표) 100만짯' */
+  m = s.match(/^(.*?(?:^|\s|\()(?:대표|회장|부회장|이사|법인장|원장|지점장)\)?)\s+(.+)$/);
+  if (m) return { name: m[1].trim(), detail: m[2].trim() };
+  /* 3) 끝의 금액: '양곤시니어클럽 200만짯' */
+  m = s.match(/^(.+?)\s+(\d[\d,.]*\s*만\s*\S*.*)$/);
+  if (m) return { name: m[1].trim(), detail: m[2].trim() };
+  return { name: s, detail: '' };
 }
 function creditsOf(m) {
-  const p = creditsParse(m && m.credits);
+  const p = parseCredits(m && m.credits);
+  /* 원문에서 뽑은 값(대괄호 줄 → heading, 하트 줄 → title)이 기본이고,
+     관리자가 따로 저장한 칸(creditsHeadingSet·creditsTitleSet = true)이 있으면 그 값이 우선한다. */
+  const headStored = String((m && m.creditsHeading) || '');
+  const titleStored = String((m && m.creditsTitle) || '');
+  const headUse = (m && m.creditsHeadingSet) ? headStored : '';
+  const titleUse = (m && m.creditsTitleSet) ? titleStored : '';
   return {
-    head: p.head,
-    title: p.title || String((m && m.creditsTitle) || DEFAULT_CREDITS_TITLE),
+    heading: headUse || p.title || headStored || DEFAULT_CREDITS_HEADING,
+    title: titleUse || p.subtitle || titleStored || DEFAULT_CREDITS_TITLE,
     items: p.items,
-    end: String((m && m.creditsEnd) || DEFAULT_CREDITS_END)
+    end: String((m && m.creditsEnd) || DEFAULT_CREDITS_END),
+    loop: String((m && m.creditsLoop) || '') === 'true'
   };
 }
 /* 관리자: 후원자 목록 저장(원문 그대로) */
@@ -1153,7 +1195,14 @@ function setCredits(b) {
   if (String(b.pin) !== String(getPinValue())) return { ok: false, error: 'auth' };
   const m = stateMap();
   if (b.credits !== undefined) m.credits = String(b.credits).slice(0, 20000);
-  if (b.title !== undefined) m.creditsTitle = String(b.title).replace(/[\r\n\t]+/g, ' ').trim().slice(0, 80);
+  if (b.heading !== undefined) {
+    m.creditsHeading = String(b.heading).replace(/[\r\n\t]+/g, ' ').trim().slice(0, 80);
+    m.creditsHeadingSet = true;
+  }
+  if (b.title !== undefined) {
+    m.creditsTitle = String(b.title).replace(/[\r\n\t]+/g, ' ').trim().slice(0, 80);
+    m.creditsTitleSet = true;
+  }
   if (b.end !== undefined) m.creditsEnd = String(b.end).replace(/[\r\n\t]+/g, ' ').trim().slice(0, 200);
   propSet('SN_STATE', JSON.stringify(m));
   refreshView();
@@ -1166,12 +1215,15 @@ function getCredits(b) {
   ensureInit();
   if (String(b.pin) !== String(getPinValue())) return { ok: false, error: 'auth' };
   const m = stateMap();
+  const c = creditsOf(m);
   return {
     ok: true,
     credits: String(m.credits || ''),
-    title: String(m.creditsTitle || DEFAULT_CREDITS_TITLE),
-    end: String(m.creditsEnd || DEFAULT_CREDITS_END),
-    parsed: creditsOf(m)
+    heading: c.heading,
+    title: c.title,
+    end: c.end,
+    loop: c.loop,
+    parsed: c
   };
 }
 

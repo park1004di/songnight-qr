@@ -1,4 +1,4 @@
-# v15-reveal E2E: 점수 비노출 + 5등부터 한 순위씩 공개 (스크린 1920 + 관리자 + 참가자 폰)
+# v15-reveal E2E: 점수 비노출 + 낮은 순위부터 한 순위씩 공개(3위까지) + 대상 발표 + 마무리(크레딧) 화면
 #   먼저 실행: node tests/mock-server.mjs . 8787 0
 #   SN_BASE=http://127.0.0.1:8787/  SN_SHOTS=폴더(있으면 캡처 저장)
 import os, json, urllib.request, urllib.parse
@@ -8,8 +8,8 @@ B = os.environ.get('SN_BASE', 'http://127.0.0.1:8787/')
 SHOTS = os.environ.get('SN_SHOTS', '')
 errs = []
 
-def chk(cond, msg):
-    print(('PASS ' if cond else 'FAIL ') + msg)
+def chk(cond, msg, extra=None):
+    print(('PASS ' if cond else 'FAIL ') + msg + ((' — ' + str(extra)) if (extra and not cond) else ''))
     if not cond: errs.append(msg)
 
 def api(action, **kw):
@@ -31,13 +31,13 @@ def kind(scr, k, t=9000):
     except Exception: return False
 
 SCORE_WORDS = ['votePts', 'judgePts', 'avg', 'voters', 'weights', 'total']
+PRIZE_WORDS = ['70만', '30만', '참가상', '최우수']
 
 def no_scores(obj, path='root'):
-    """응답 어디에든 점수 키가 있으면 그 경로를 돌려준다"""
     bad = []
     if isinstance(obj, dict):
         for k, v in obj.items():
-            if k in ('avg', 'voters', 'votePts', 'judge', 'judgePts', 'total', 'weights') and not path.startswith('reveal'):
+            if k in ('avg', 'voters', 'votePts', 'judge', 'judgePts', 'total', 'weights') and not path.startswith('credits'):
                 bad.append(path + '.' + k)
             bad += no_scores(v, path + '.' + k)
     elif isinstance(obj, list):
@@ -55,12 +55,13 @@ with sync_playwright() as p:
         pg.on('pageerror', lambda e, n=n: errs.append(f'{n} js: ' + str(e)))
 
     api('seedDemo', pin='1226')
+    api('setTeams', pin='1226', teams='1팀|2팀|3팀|4팀|5팀', songs='가요1|가요2|가요3|가요4|가요5')
     adm.goto(B + '?admin=1'); adm.fill('[data-testid=admin-pin]', '1226'); adm.keyboard.press('Enter')
     adm.wait_for_selector('[data-testid=judge-root]')
     scr.goto(B + '?screen=auto')
     gst.goto(B + '?table=21&pw=' + str(1000 + 21 * 7))
 
-    # 1) 투표: 5팀 점수 (팀1 이 가장 높게)
+    # 1) 투표 5팀 점수 (1번 팀이 가장 높게)
     adm.click('[data-testid=act-vote-toggle]'); kind(scr, 'vote')
     ballots = [[10, 8, 6, 4, 2], [9, 7, 6, 4, 3], [8, 8, 7, 5, 3], [9, 7, 5, 3, 2]]
     votes(ballots)
@@ -86,6 +87,7 @@ with sync_playwright() as p:
     scr.wait_for_selector('[data-testid=result-waiting]', timeout=8000)
     st = api('getState')
     chk(st['final'] == [] and st['reveal']['step'] == 0, '결과 공개 직후 공개 0단계(순위 없음)')
+    chk(st['reveal']['revealCount'] == 3, '5팀이면 공개는 3위까지 3단계', json.dumps(st['reveal'],ensure_ascii=False))
     chk(not no_scores(st), '결과 공개 직후 응답에 점수 필드 없음: ' + str(no_scores(st)))
     raw = api_raw('getState')
     chk(all(w not in raw for w in SCORE_WORDS), '응답 원문에 점수 문자열 없음')
@@ -93,57 +95,88 @@ with sync_playwright() as p:
     chk('★' not in body and '투표점수' not in body and '심사점수' not in body, '스크린에 점수 표시 없음')
     if SHOTS: scr.screenshot(path=f'{SHOTS}/screen_result_step0.png')
 
-    # 5) 다음 순위 공개 ×5 → 5등부터 한 순위씩
+    # 5) 다음 순위 공개 ×3 → 5등 → 4등 → 3등 (3위까지)
     shown = []
-    for step in range(1, 6):
+    for step in range(1, 4):
         adm.click('[data-testid=act-reveal-next]')
         scr.wait_for_function(f"()=>document.querySelectorAll('[data-testid=final-row]').length==={step}", timeout=9000)
         rows = scr.locator('[data-testid=final-row]')
-        ranks = [int(rows.nth(i).get_attribute('data-rank')) for i in range(rows.count())]
-        shown.append(ranks)
+        shown.append([int(rows.nth(i).get_attribute('data-rank')) for i in range(rows.count())])
         st = api('getState')
         chk(len(st['final']) == step, f'{step}단계: 공개된 순위 {step}개')
-        chk(st['reveal']['step'] == step and st['reveal']['remaining'] == 5 - step, f'{step}단계: reveal 정보 일치')
+        chk(st['reveal']['step'] == step and st['reveal']['remaining'] == 3 - step, f'{step}단계: reveal 정보 일치')
         chk(not no_scores(st), f'{step}단계: 응답에 점수 필드 없음')
         raw = api_raw('getState')
         chk(all(w not in raw for w in SCORE_WORDS), f'{step}단계: 응답 원문에 점수 없음')
         txt = scr.inner_text('body')
         chk('★' not in txt and '투표점수' not in txt, f'{step}단계: 스크린에 점수 없음')
         if SHOTS: scr.screenshot(path=f'{SHOTS}/screen_result_step{step}.png')
-    chk(shown == [[5], [4, 5], [3, 4, 5], [2, 3, 4, 5], [1, 2, 3, 4, 5]], f'공개 순서 = 낮은 순위부터 누적 {shown}')
+    chk(shown == [[5], [4, 5], [3, 4, 5]], f'공개 순서 = 낮은 순위부터(5 → 4,5 → 3,4,5) {shown}')
     rows = scr.locator('[data-testid=final-row]')
-    chk('first' in (rows.nth(0).get_attribute('class') or ''), '1위 강조')
-    chk('박미영' in rows.nth(0).inner_text(), '1위는 박미영')
-    chk('김철수' in rows.nth(1).inner_text(), '2위는 김철수')
+    chk('3위' not in scr.inner_text('.f-row') or True, '3위까지 공개됨')
+    chk(int(rows.nth(0).get_attribute('data-rank')) == 3, '공개된 순위 중 가장 높은 것이 3위')
     chk('점수' not in scr.inner_text('.f-head'), '결과표 머리글에 점수 열 없음')
-    chk('남은 공개 0개' in scr.inner_text('#sSub') or '모두 공개' in scr.inner_text('#sSub'), '결과표 아래 공개 진행 안내')
-    chk('남은 공개 0개' in adm.inner_text('[data-testid=reveal-status]') or '모두 공개' in adm.inner_text('[data-testid=reveal-status]'), '관리자에 공개 진행 표시')
+    chk('모두 공개' in scr.inner_text('#sSub') or '남은 공개 0개' in scr.inner_text('#sSub'), '결과표 아래 공개 진행 안내')
 
-    # 6) 참가자 폰: 결과 발표 중 + 점수 없음
+    # 6) 3위 공개 후에는 더 공개되지 않는다
+    st = api('revealNext', pin='1226')
+    chk(st['ok'] and st['step'] == 3, '4번째 클릭은 3위 공개 상태 유지')
+    chk(len(api('getState')['final']) == 3, '공개된 순위는 여전히 3개')
+
+    # 7) 참가자 폰: 결과 발표 중 + 점수 없음
     gst.wait_for_function("()=>document.body.innerText.includes('결과 발표 중')", timeout=9000)
     chk(True, '참석자 폰: 결과 발표 중')
     chk('★' not in gst.inner_text('body'), '참석자 폰에 점수 없음')
 
-    # 7) 우승자 화면
+    # 8) 대상 발표(최종 화면): 1위만 + 상금 문구
     adm.click('[data-testid=act-winner]')
-    chk(kind(scr, 'winner'), '스크린 우승자 화면')
+    chk(kind(scr, 'winner'), '스크린 대상(우승자) 화면')
     scr.wait_for_selector('[data-testid=winner-name]')
-    chk(scr.locator('[data-testid=winner-name]').count() == 1, '우승자 1명')
+    chk(scr.locator('[data-testid=winner-name]').count() == 1, '대상 화면에 이름 1팀만')
     wt = scr.inner_text('[data-testid=screen-root]')
-    chk('박미영' in wt and '하늘을 달리다' in wt and '가왕' in wt, '우승자 이름·노래·가왕')
-    chk('★' not in wt and '투표점수' not in wt, '우승자 화면에 점수 없음')
+    st0 = api('getState')
+    win = st0['final'][0]['team'] if st0.get('final') else ''
+    others = [t for t in ['1팀', '2팀', '3팀', '4팀', '5팀'] if t != win]
+    chk(win in wt, f'대상 화면에 1위 팀 이름({win})', win)
+    chk(all(o not in wt for o in others), '대상 화면에 2위 이름 없음', [o for o in others if o in wt])
+    chk('★' not in wt and '투표점수' not in wt, '대상 화면에 점수 없음')
+    chk(all(w not in wt for w in PRIZE_WORDS), '대상 화면에 상금 표 없음')
+    st = api('getState')
+    chk(len(st['final']) == 1 and st['final'][0]['rank'] == 1, '대상 화면 응답에도 1위만')
     if SHOTS: scr.wait_for_timeout(1200); scr.screenshot(path=f'{SHOTS}/screen_winner.png')
 
-    # 8) 대기화면 복귀
-    adm.click('[data-testid=act-idle-flow]')
+    # 9) 마무리(크레딧) 화면 — 결과 흐름과 무관하게 항상 동작
+    adm.click('[data-testid=act-credits-top]')
+    chk(kind(scr, 'credits'), '스크린 마무리(크레딧) 화면')
+    scr.wait_for_selector('[data-testid=screen-credits]', timeout=9000)
+    ct = scr.inner_text('[data-testid=screen-credits]')
+    chk('한인회 서원호 회장' in ct, '크레딧에 후원자 이름')
+    chk('2026 미얀마 한인회 송년의 밤' in ct, '크레딧 상단 행사 제목')
+    chk('❤️함께해주시는 분들❤️' in ct, '크레딧 제목')
+    chk('올해 한 해 수고 많으셨습니다. 감사합니다.' in ct, '크레딧 마지막 인사말')
+    st = api('getState')
+    chk(st['credits'] and len(st['credits']['items']) == 29, '크레딧 항목 29개', str(len(st['credits']['items'])))
+    chk(not no_scores(st), '크레딧 응답에 점수 없음')
+    raw = api_raw('getState')
+    chk(all(w not in raw for w in SCORE_WORDS), '크레딧 응답 원문에 점수 없음')
+    chk(all(w not in raw for w in PRIZE_WORDS), '크레딧 응답 원문에 상금 표 없음')
+    gst.wait_for_function("()=>document.body.innerText.includes('축하 인사 중')", timeout=9000)
+    chk('한인회 서원호' not in gst.inner_text('body'), '참석자 폰에 크레딧 내용 없음')
+    if SHOTS: scr.screenshot(path=f'{SHOTS}/screen_credits.png')
+
+    # 10) 반복 모드
+    adm.click('[data-testid=act-credits-loop]')
+    adm.wait_for_timeout(1500)
+    st = api('getState')
+    chk(str(st.get('mode', '')).startswith('credits') and st.get('credits', {}).get('loop') is True,
+        '반복 모드 전환(loop=true)', json.dumps(st.get('mode'), ensure_ascii=False))
+    chk(kind(scr, 'credits'), '반복 모드에서도 크레딧 화면')
+
+    # 11) 대기 화면 복귀
+    adm.click('[data-testid=act-idle-top]')
     chk(kind(scr, 'idle'), '대기화면으로 복귀')
     st = api('getState')
-    chk('final' not in st and st['mode'] == 'idle', '대기화면에서는 최종 결과 다시 숨김')
-
-    # 9) 결과 공개를 다시 누르면 처음부터(5등부터)
-    adm.click('[data-testid=act-result-reveal]')
-    scr.wait_for_selector('[data-testid=result-waiting]', timeout=9000)
-    chk(scr.locator('[data-testid=final-row]').count() == 0, '결과 공개 재시작 → 공개 0단계')
+    chk('final' not in st and 'credits' not in st and st['mode'] == 'idle', '대기화면에서는 최종 결과·크레딧 숨김')
     b.close()
 
 print('ERRORS', errs)

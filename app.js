@@ -76,18 +76,20 @@ async function call(action, data, opts){
 const MODE_LABEL = {
   'idle': '⏸ 대기 화면', 'vote:open': '🎤 가왕전 투표 진행 중', 'vote:closed': '🗳 투표 마감 · 집계 중',
   'quiz:open': '❓ 퀴즈 진행 중', 'quiz:closed': '✔ 퀴즈 정답 공개', 'transit': '🎬 준비영상 상영 중',
-  'result': '🏆 최종 결과 공개', 'winner': '👑 우승자 화면', 'credits': '🎬 마무리 화면', 'songmain': '🎤 가왕전 메인화면', 'quizmain': '❓ 퀴즈 메인화면'
+  'result': '🏆 최종 결과 공개', 'winner': '👑 우승자 화면', 'credits': '🎬 마무리 화면', 'credits_loop': '🔁 후원자 영상(반복)', 'songmain': '🎤 가왕전 메인화면', 'quizmain': '❓ 퀴즈 메인화면'
 };
 function modeKey(st){
   const m = st && st.mode || 'idle';
   if(m==='vote' || m==='quiz') return m + (st.closed ? ':closed' : ':open');
-  if(m==='transit' || m==='result' || m==='winner' || m==='credits' || m==='songmain' || m==='quizmain') return m;
+  if(m==='transit' || m==='result' || m==='winner' || m==='credits' || m==='credits_loop' || m==='songmain' || m==='quizmain') return m;
   return 'idle';
 }
 function modeLabel(st){
   const k = modeKey(st);
   let s = MODE_LABEL[k] || MODE_LABEL.idle;
   if(k.startsWith('quiz') && st.question) s += ` (${st.question.idx}번)`;
+  /* 크레딧은 mode 하나('credits') + loop 플래그로 구분한다 */
+  if(k==='credits' && st.credits && st.credits.loop) s = '🔁 후원자 영상(반복)';
   return s;
 }
 const ERR_TEXT = {auth:'PIN이 맞지 않습니다', network:'서버에 연결하지 못했습니다', timeout:'서버 응답이 늦습니다',
@@ -211,6 +213,7 @@ async function guestTick(tableNo){
   if(k==='quiz:open' && answered) return guestDone(body, '✅ 제출 완료!', '정답 공개를 기다려 주세요');
   if(k==='quiz:closed') return guestDone(body, '⏰ 답 입력이 마감되었습니다', '스크린에서 정답을 확인해 주세요');
   if(k==='result' || k==='winner') return guestDone(body, '🏆 결과 발표 중', '스크린을 봐 주세요');
+  if(k==='credits' || k==='credits_loop') return guestDone(body, '🎬 축하 인사 중', '잠시 후 마지막 인사말과 함께 페이지를 떠날 수 있습니다');
   if(k==='songmain') return guestDone(body, '🎤 가왕전이 곧 시작됩니다', '투표가 열리면 이 화면에 팀 목록이 나옵니다');
   if(k==='quizmain') return guestDone(body, '❓ 퀴즈가 곧 시작됩니다', '문제가 나오면 이 화면에서 바로 답할 수 있습니다');
   body.innerHTML = '<p class="lead">⏳ 운영진이 준비 중입니다.<br>조금만 기다려 주세요</p>';
@@ -426,6 +429,11 @@ function adminMain(pin){
         <span class="a-hl">강조: <b id="aHl" data-testid="admin-highlight">없음</b></span>
         <span class="a-sync" id="aSync"></span>
       </div>
+      <div class="a-quick" data-testid="admin-quick">
+        <button class="btn ghost" data-act="credits" data-testid="act-credits-top">🎬 마무리 화면</button>
+        <button class="btn ghost" data-act="creditsLoop" data-testid="act-credits-loop">🔁 후원자 영상 반복</button>
+        <button class="btn ghost" data-act="idle" data-testid="act-idle-top">⏸ 대기 화면으로</button>
+      </div>
       <nav class="tabs" role="tablist">
         <button class="tab on" data-tab="song" role="tab" data-testid="tab-song">🎤 가왕전</button>
         <button class="tab" data-tab="quiz" role="tab" data-testid="tab-quiz">❓ 퀴즈</button>
@@ -505,13 +513,14 @@ function adminMain(pin){
           <p class="muted">팀 수를 바꾼 뒤에는 꼭 '팀 정보 저장'을 눌러 주세요. 투표를 받은 뒤에 팀 수를 바꾸면 그 표는 쓸 수 없으니, 행사 전에 정해 두세요.</p>
           <button class="btn ghost" data-act="saveTeams" data-testid="act-save-teams">팀 정보 저장</button>
         </div>
-        <div class="tool">
+<div class="tool">
           <b>후원자 목록 (마무리 화면)</b>
           <p class="muted">한 칸에 줄바꿈으로 붙여넣으면 항목별로 정리됩니다. 번호는 자동으로 지워집니다.</p>
+          <label class="j-prize">큰 제목(첫 줄) <input type="text" id="crHeading" maxlength="80" placeholder="2026 미얀마 한인회 송년의 밤" data-testid="credits-heading"></label>
           <label class="j-prize">제목 <input type="text" id="crTitle" maxlength="80" placeholder="❤️함께해주시는 분들❤️" data-testid="credits-title"></label>
           <textarea id="crText" rows="8" placeholder="1. 한인회 서원호 회장 - 대한항공 서울 왕복 티켓 1매" data-testid="credits-text"></textarea>
           <label class="j-prize">마지막 인사말 <input type="text" id="crEnd" maxlength="200" placeholder="올해 한 해 수고 많으셨습니다. 감사합니다." data-testid="credits-end"></label>
-          <button class="btn ghost" data-act="creditsSave" data-testid="act-credits-save">후원자 목록 저장</button>
+          <button type="button" class="btn ghost" data-act="creditsSave" data-testid="act-credits-save">후원자 목록 저장</button>
           <div class="j-msg" id="crMsg" data-testid="credits-msg"></div>
         </div>
         <div class="tool">
@@ -628,6 +637,10 @@ async function adminClick(e){
   }
   const act = t.dataset.act;
   const st = A.st || {};
+  /* ★ 폴링(3초) 스냅샷은 그 사이에 낡아 있을 수 있다 — '결과 공개' 를 누른 직후 바로
+     '다음 순위 공개' 를 누르면 아직 갱신 전 상태로 판단해 "먼저 결과 공개를 눌러 주세요" 로 막힌다.
+     서버 상태를 판단에 쓰는 액션은 지금 서버에 직접 물어본다(판단 직전에 1회). */
+  const freshState = async()=>{ try{ const s = await call('getState'); if(s && s.ok) A.st = s; }catch(e){} return A.st || {}; };
   if(act==='voteToggle'){
     const open = !(st.mode==='vote' && !st.closed);
     return adminDo(t, 'setMode', {mode:'vote', open}, {mode:'vote', closed:!open}, open ? '✅ 투표를 열었습니다' : '✅ 투표를 마감했습니다', true);
@@ -648,33 +661,38 @@ async function adminClick(e){
   if(act==='result')  return adminDo(t, 'setMode', {mode:'result', open:true}, {mode:'result', closed:false}, '✅ 결과 화면을 띄웠습니다 (5등부터 한 순위씩 공개)', true);
   if(act==='judgeSave') return judgeSave(t);
   if(act==='resultReveal'){
-    if(st.mode==='vote' && !st.closed){ toast('먼저 투표를 마감해 주세요 (🗳 투표 마감하기)', true); return; }
+    const fs = await freshState();
+    if(fs.mode==='vote' && !fs.closed){ toast('먼저 투표를 마감해 주세요 (🗳 투표 마감하기)', true); return; }
     if(JG.dirty && !confirm('저장하지 않은 심사 점수가 있습니다. 저장하지 않고 결과를 공개할까요?')) return;
     const sc = (JG.data && JG.data.scores) || [];
-    const n = (st.teams||[]).length;
+    const n = (fs.teams||[]).length;
     const blank = []; for(let i=0;i<n;i++) if(sc[i]===null || sc[i]===undefined) blank.push(i+1);
     if(blank.length && !confirm(`심사 점수가 비어 있는 팀이 있습니다 (${blank.join(', ')}번). 빈 팀은 심사점수 0점으로 계산됩니다. 그래도 결과를 공개할까요?`)) return;
     return adminDo(t, 'setMode', {mode:'result', open:true}, {mode:'result', closed:false}, '✅ 결과 화면을 띄웠습니다 — "③ 다음 순위 공개"로 5등부터 한 순위씩 공개합니다', true);
   }
   if(act==='revealNext'){
-    if(st.mode!=='result'){ toast('먼저 "② 결과 공개" 를 눌러 주세요', true); return; }
-    const rv = st.reveal || {step:0, teams:(st.teams||[]).length, remaining:(st.teams||[]).length};
+    const fs = await freshState();
+    if(fs.mode!=='result'){ toast('먼저 "② 결과 공개" 를 눌러 주세요', true); return; }
+    const rv = fs.reveal || {step:0, teams:(fs.teams||[]).length, remaining:(fs.teams||[]).length};
     if(rv.remaining<=0){ toast('이미 3위까지 공개했습니다 — "④ 대상 발표" 를 누르세요', true); return; }
     return adminDo(t, 'revealNext', {}, null, '✅ 다음 순위를 공개했습니다');
   }
   if(act==='winner'){
-    const rv = st.reveal || null;
-    if(st.mode==='result' && rv && !rv.targetReady){ toast(`아직 ${rv.remaining}개 순위가 공개되지 않았습니다 — "③ 다음 순위 공개"를 먼저 눌러 주세요`, true); return; }
+    const fs = await freshState();
+    const rv = fs.reveal || null;
+    if(fs.mode==='result' && rv && !rv.targetReady){ toast(`아직 ${rv.remaining}개 순위가 공개되지 않았습니다 — "③ 다음 순위 공개"를 먼저 눌러 주세요`, true); return; }
     return adminDo(t, 'setMode', {mode:'winner', open:true}, {mode:'winner', closed:false}, '✅ 스크린에 대상(우승자) 화면을 띄웠습니다', true);
   }
-  if(act==='credits') return adminDo(t, 'setMode', {mode:'credits', open:true}, {mode:'credits', closed:false}, '✅ 스크린에 마무리(크레딧) 화면을 띄웠습니다', true);
+  if(act==='credits') return adminDo(t, 'setMode', {mode:'credits', open:true, loop:false}, {mode:'credits', closed:false}, '✅ 스크린에 마무리(크레딧) 화면을 띄웠습니다 (한 번 올라가고 마지막 인사에서 멈춥니다)', true);
+  if(act==='creditsLoop') return adminDo(t, 'setMode', {mode:'credits', open:true, loop:true}, {mode:'credits', closed:false}, '✅ 스크린에 후원자 영상(반복)을 띄웠습니다 — 식사 중 틀어두세요', true);
   if(act==='creditsSave'){
     const txt = document.getElementById('crText');
     const ttl = document.getElementById('crTitle');
+    const hdg = document.getElementById('crHeading');
     const end = document.getElementById('crEnd');
     const msg = document.getElementById('crMsg');
     const done = btnBusy(t);
-    const r = await call('setCredits', {pin:A.pin, credits:txt?txt.value:'', title:ttl?ttl.value:'', end:end?end.value:''});
+    const r = await call('setCredits', {pin:A.pin, credits:txt?txt.value:'', heading:hdg?hdg.value:'', title:ttl?ttl.value:'', end:end?end.value:''});
     done(!!r.ok);
     if(!r.ok){ if(msg){ msg.className='j-msg bad'; msg.textContent='⚠️ 저장 실패: '+errText(r); } return; }
     if(msg){ msg.className='j-msg ok'; msg.textContent=`✅ 저장했습니다 (항목 ${r.count||0}개)`; }
@@ -973,9 +991,11 @@ function judgeOld(r){
 async function creditsLoad(){
   const r = await call('getCredits', {pin:A.pin});
   if(!r || !r.ok) return;
-  const t=document.getElementById('crText'), ttl=document.getElementById('crTitle'), e=document.getElementById('crEnd');
+  const t=document.getElementById('crText'), ttl=document.getElementById('crTitle'),
+        hdg=document.getElementById('crHeading'), e=document.getElementById('crEnd');
   if(t && !t.value) t.value = r.credits || '';
   if(ttl && !ttl.value) ttl.value = r.title || '';
+  if(hdg && !hdg.value) hdg.value = r.heading || '';
   if(e && !e.value) e.value = r.end || '';
 }
 async function judgeLoad(){
@@ -1004,10 +1024,14 @@ async function judgeSave(btn){
   done(!!r.ok);
   if(!r.ok){ msg.className='j-msg bad'; msg.textContent='⚠️ 저장 실패: ' + errText(r) + ' — 입력한 점수는 그대로 있습니다'; return; }
   judgeFill(r);
+  /* ★ 심사 점수를 바꾸면 서버가 공개 단계(revealStep)를 0으로 되돌린다.
+     지금 상태를 바로 당겨와야 '③ 다음 순위 공개'가 '이미 공개했습니다' 로 막히지 않는다
+     (폴링 3초 지연 동안 버튼이 죽은 것처럼 보인다). */
+  try{ const s2 = await call('getState'); if(s2 && s2.ok){ A.st = s2; adminRender(); } }catch(e){}
   const blank = r.judge.scores.filter(v=>v===null).length;
   msg.className = 'j-msg ok';
   msg.textContent = `✅ 저장했습니다 (투표 ${r.judge.weights.vote}% · 심사 ${r.judge.weights.judge}%)` + (blank ? ` · 점수 빈 팀 ${blank}곳` : '');
-  toast('✅ 심사 점수를 저장했습니다');
+  toast('✅ 심사 점수를 저장했습니다 · 공개 단계는 처음부터 (3위까지 다시 공개)');
 }
 
 /* ---------- 퀴즈 문제 편집 (관리자 퀴즈 탭) ----------
@@ -1204,7 +1228,7 @@ function screenKindFor(st, fixed){
   if(m==='transit') return 'transit';
   if(m==='result') return 'result';
   if(m==='winner') return 'winner';
-  if(m==='credits') return 'credits';
+  if(m==='credits' || m==='credits_loop') return 'credits';
   if(m==='songmain') return 'songmain';
   if(m==='quizmain') return 'quizmain';
   return 'idle';
@@ -1472,17 +1496,24 @@ function splitName(name){
    서버가 mode 'credits' 에서만 credits:{head,title,items:[{name,detail}],end} 를 준다.
    가운데를 기준으로 2열 대칭(왼쪽=이름 오른쪽 정렬 / 오른쪽=후원 내용 왼쪽 정렬) 위로 올라간다.
    점수·상금 표는 이 응답에 절대 들어오지 않는다. */
+/* 여러 화면이 같은 타이밍으로 흐르도록 서버가 준 시작 시각(startedAt)으로 이동량을 맞춘다 */
+function crDelay(C){
+  const t0 = Number(C.startedAt||0);
+  if(!t0) return '';
+  const el = Math.max(0, (Date.now()-t0)/1000);
+  return 'animation-delay:-' + el.toFixed(1) + 's';
+}
 function creditsHtml(st){
-  const C = st.credits || {head:'', title:'', items:[], end:''};
+  const C = st.credits || {heading:'', title:'', items:[], end:'', loop:false};
   const items = C.items || [];
   const left = items.filter((_,i)=> i%2===0);
   const right = items.filter((_,i)=> i%2===1);
   const line = (x, cls)=>`<div class="cr-item ${cls}"><span class="nm">${esc(x.name||'')}</span>${x.detail?`<span class="dt">${esc(x.detail)}</span>`:''}</div>`;
   const col = (arr, cls)=>`<div class="cr-col ${cls}">${arr.map(x=>line(x, cls)).join('')}</div>`;
   return `<div class="s-credits" data-testid="screen-credits">
-      ${C.head ? `<p class="cr-head">${esc(C.head)}</p>` : ''}
+      ${C.heading ? `<p class="cr-head">${esc(C.heading)}</p>` : ''}
       ${C.title ? `<h1 class="cr-title">${esc(C.title)}</h1>` : ''}
-      <div class="cr-scroll" data-testid="credits-scroll">
+      <div class="cr-scroll${C.loop?' loop':''}" data-testid="credits-scroll" style="${crDelay(C)}">
         <div class="cr-cols">${col(left,'l')}${col(right,'r')}</div>
         ${C.end ? `<div class="cr-end" data-testid="credits-end">${esc(C.end)}</div>` : ''}
       </div>

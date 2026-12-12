@@ -1,4 +1,4 @@
-import sys, time
+import sys, time, json, urllib.request
 from playwright.sync_api import sync_playwright
 import os; B=os.environ.get('SN_BASE','http://127.0.0.1:8787/')  # 먼저 실행: node tests/mock-server.mjs . 8787 300
 errs=[]
@@ -119,9 +119,17 @@ def run(rnd, shots):
     chk(wait_text(phones[2],'[data-testid=guest-body]','마감',90000),'폰 투표 마감')
     adm.click('summary'); adm.click('[data-testid=act-result]')
     chk(wait_text(scr,'[data-testid=screen-root]','최종 결과',4000),'스크린 최종 결과')
-    chk(wait_text(scr,'#sSub','3개 테이블 참여' if SCORE else '총 3표',4000),'최종 결과에서 참여 수 공개(3)')
-    # v12-judge 이후 결과 화면은 심사 합산 순위표(final-row), 옛 서버면 득표 막대(.s-team)
-    chk(scr.locator('[data-testid=final-row]').count()==6 or scr.locator('.s-team .vt').count()==6,'최종 결과 팀별 점수 표시(6팀)')
+    # ★ v15 이후 결과 공개는 '순차 공개' — 공개 버튼을 누르기 전에는 순위가 하나도 안 뜨고,
+    #   점수도(득표·투표점수·심사점수·합계) 화면에 아예 없다. '다음 순위 공개' 를 누를 때마다 하나씩.
+    chk(wait_text(scr,'#sSub','곧 순위를 공개합니다',4000),'결과 공개 직후: 아직 순위 없음')
+    chk(scr.locator('[data-testid=final-row]').count()==0,'결과 공개 직후: 순위표 0행')
+    st0=json.load(urllib.request.urlopen(B+'api?action=getState', timeout=10))
+    chk('avg' not in json.dumps(st0.get('final') or []) and 'votePts' not in json.dumps(st0.get('final') or []),'결과 응답에 점수 필드 없음')
+    adm.click('[data-testid=act-reveal-next]')
+    chk(wait_text(scr,'#sSub','공개된 순위 1개',6000),'다음 순위 공개: 1개 공개')
+    chk(scr.locator('[data-testid=final-row]').count()==1,'공개 후 순위표 1행')
+    scr_txt=scr.inner_text('[data-testid=screen-root]')
+    chk('투표점수' not in scr_txt and '심사점수' not in scr_txt and '합계' not in scr_txt,'결과 화면에 점수 열 없음')
     if shots: scr.screenshot(path=f'{shots}/screen_result.png')
     chk(adm.evaluate("window.__rid")==root_id,'전체 흐름 동안 관리자 리로드 없음')
     b.close()

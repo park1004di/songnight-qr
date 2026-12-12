@@ -534,3 +534,9 @@ body.admin .qe-btns .btn{margin:0;max-width:none}
 .cr-item .dt{color:var(--gold2);font-size:.82em;font-weight:700;opacity:.92}
 .cr-end{margin:6vh auto 0;max-width:78%;font-size:5.2vh;font-weight:800;color:#fff6d0;text-shadow:0 0 2.6vh rgba(255,215,130,.55);line-height:1.35}
 @media (prefers-reduced-motion:reduce){.cr-scroll{animation:none}}
+
+/* 관리자 상단 고정 버튼(결과 흐름과 무관하게 항상 동작) */
+.a-quick{display:flex;gap:8px;flex-wrap:wrap;padding:8px 12px 0}
+.a-quick .btn{margin:0;font-size:.95rem;padding:.5rem .7rem}
+/* 크레딧 반복 모드: 끝까지 올라가면 처음부터 무한 반복 */
+.cr-scroll.loop{animation:crUp 62s linear infinite}
