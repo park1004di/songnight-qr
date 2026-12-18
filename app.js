@@ -22,6 +22,10 @@ function card(inner){
      쿼리에서 읽어 d를 덮어쓰기 때문(빠뜨리면 undefined로 덮인다).
    - 같은 값을 d(JSON)에도 넣는다: pw처럼 쿼리 목록에 없는 값은 d에서만 읽힌다.
    형태: call(action, params) -> Promise<JSON>. 실패 시 {ok:false, error:'network'|'timeout'}. */
+/* 투표·정답은 40테이블이 한꺼번에 보내면 서버 잠금 앞에서 줄을 서서 응답이 20~40초 걸릴 수 있다
+   (2026-12-18 실서버 40대 동시 측정: 전부 접수됐지만 15초 제한에 걸려 다시 보내기가 반복됨).
+   그래서 쓰기 두 가지만 기다리는 시간을 35초로 늘린다. 화면 조회(getState)는 그대로 15초. */
+const SLOW_WRITE = {vote:35000, quizAnswer:35000};
 async function callOnce(action, params){
   const u = new URL(API_URL);
   u.searchParams.set('action', action);
@@ -32,7 +36,7 @@ async function callOnce(action, params){
   }
   if(Object.keys(params).length) u.searchParams.set('d', JSON.stringify(params));
   const ctrl = new AbortController();
-  const timer = setTimeout(()=>ctrl.abort(), 15000);
+  const timer = setTimeout(()=>ctrl.abort(), SLOW_WRITE[action] || 15000);
   try{
     const r = await fetch(u.toString(), {method:'GET', signal:ctrl.signal, cache:'no-store'});
     clearTimeout(timer);

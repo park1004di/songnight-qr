@@ -684,6 +684,8 @@ body.screen:has(.s-frame.credits)::before{display:none}
 .ev-gsong{font-size:8.4vh;font-weight:800;color:var(--gold2);margin-top:2vh;max-width:92%;text-shadow:0 .4vh 1.4vh rgba(0,0,0,.6);animation:evIn .9s .25s ease-out both}
 .ev-gnext{margin-top:5vh;font-size:3vh;opacity:.75}
 .ev-glist .s-li .sg{color:var(--gold2)}
+/* 초청공연 목록: 긴 단체명·곡명은 말줄임 대신 두 줄로 (2026-12-18 점검에서 '(특별 편곡)'이 잘림) */
+.ev-glist .s-li .nm,.ev-glist .s-li .sg{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.2;overflow-wrap:anywhere}
 @keyframes evIn{from{opacity:0;transform:translateY(3vh) scale(.96)}to{opacity:1;transform:none}}
 .ev-luck{margin-bottom:0}
 .ev-pzlabel{font-size:3.6vh;letter-spacing:1.2vh;color:var(--cream);margin-top:1vh}
