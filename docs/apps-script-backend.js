@@ -87,7 +87,7 @@ const DEFAULT_PIN = '1226';
 const MIRROR_VERSION = 'v8';
 /* 배포 확인 문자열 — 붙여넣기 후 ?action=version 으로 확인한다.
    v15-score(팀별 1~10점 채점) 와 구분되도록 'v15-reveal' 로 적는다. */
-const VERSION = 'v16-reveal';
+const VERSION = 'v17-guests-raffle';
 
 /* ---------- 응답 ---------- */
 function doGet(e) {
@@ -127,6 +127,11 @@ function doGet(e) {
       case 'revealNext': return json(withLock(() => revealNext(body)));          // 다음 순위 공개(낮은 순위부터 한 단계씩)
       case 'revealReset': return json(withLock(() => revealReset(body)));        // 공개 처음부터(관리자 전용)
       case 'exportFinal': return json(withLock(() => exportFinal(body)));        // 결과 스냅숏 저장(관리자 전용·점수 포함 서류)
+      case 'setGuests': return json(withLock(() => setGuests(body)));            // 초청 공연(단체·곡) 목록 저장
+      case 'setPrizes': return json(withLock(() => setPrizes(body)));            // 행운권 경품 목록 저장
+      case 'setTickets': return json(withLock(() => setTickets(body)));          // 행운권 번호 풀 저장
+      case 'drawPrize': return json(withLock(() => drawPrize(body)));            // 경품당첨 번호 추첨(무작위)
+      case 'setPrizeWinner': return json(withLock(() => setPrizeWinner(body)));  // 경품당첨 번호 직접 입력
       case 'setCredits': return json(withLock(() => setCredits(body)));          // 후원자 영상(엔딩 크레딧) 목록 저장
       case 'getCredits': return json(getCredits(body));                          // 관리자 전용: 저장한 원문
       case 'version': return json(versionInfo());   // 배포 확인용 표기
@@ -272,6 +277,24 @@ function selftest(b) {
     }
     return step + '/' + n + ' 단계';
   });
+  chk('초청 공연 목록 정상', function () {
+    const st = getState();
+    const g = st.guests || [];
+    if (!Array.isArray(g)) throw new Error('guests 가 배열이 아닙니다');
+    const bad = g.filter(function (x) { return !x || typeof x.group !== 'string' || typeof x.song !== 'string'; });
+    if (bad.length) throw new Error('초청 공연 항목 형식이 잘못됐습니다: ' + JSON.stringify(bad.slice(0, 2)));
+    return g.length + '건';
+  });
+  chk('행운권 경품·당첨번호 정상', function () {
+    const st = getState();
+    const pz = st.prizes || [], tk = st.tickets || [];
+    if (!Array.isArray(pz) || !Array.isArray(tk)) throw new Error('prizes/tickets 가 배열이 아닙니다');
+    const bad = pz.filter(function (x) { return !x || typeof x.name !== 'string' || (x.number !== null && typeof x.number !== 'string'); });
+    if (bad.length) throw new Error('경품 항목 형식이 잘못됐습니다: ' + JSON.stringify(bad.slice(0, 2)));
+    const tbad = tk.filter(function (x) { return typeof x !== 'string' || !x; });
+    if (tbad.length) throw new Error('행운권 번호 형식이 잘못됐습니다');
+    return '경품 ' + pz.length + '개 · 번호 ' + tk.length + '개';
+  });
   chk('캐시 왕복', function () {
     cache().put('SN_SELFTEST', '1', 60);
     const v = cache().get('SN_SELFTEST');
@@ -349,7 +372,7 @@ function initStateProps() {
   propSet('SN_STATE', JSON.stringify({
     mode: 'idle_closed', question: '', pin: DEFAULT_PIN,
 teams: '1팀|2팀|3팀|4팀|5팀|6팀', songs: '|||||', highlightTeam: '', revealStep: 0,
-    creditsLoop: 'false'
+    creditsLoop: 'false', guests: '[]', prizes: '[]', tickets: '[]'
   }));
 }
 function stateMap() { return propJson('SN_STATE', {}); }
@@ -502,7 +525,11 @@ function buildView() {
     teams: teams.map((t, i) => ({ name: t, song: songs[i] || '' })),
     voteKind: 'score10',   /* v15: 팀마다 1~10점. 화면은 이 값이 없으면(옛 서버) 점수 입력을 열지 않는다 */
     votes: [], voteCount: Number(v.count || 0), votedTables: votedTables,
-    answerOrder: ao, answers: answers, highlightTeam: String(m.highlightTeam || '')
+    answerOrder: ao, answers: answers, highlightTeam: String(m.highlightTeam || ''),
+    /* ★ 초청 공연(단체·곡)과 행운권(경품·당첨번호) 목록 — 화면·관리자가 같이 쓰는 공개 정보.
+       경품이 수십 개여도 전체를 한 번에 내려준다: getState 응답은 캐시 하나를 공유하므로
+       서버에서 페이지를 나눌 수 없다(화면·폰·관리자가 같은 캐시를 본다) → 페이지 나눔은 화면 쪽. */
+    guests: guestsOf(m), prizes: prizesOf(m), tickets: ticketsOf(m)
   };
   /* 최종 순위(심사 합산)는 결과 공개(result)·우승자(winner) 화면에서만 — 그 전엔 필드 자체가 없다.
      ★ 공개는 5등부터 한 단계씩: revealStep 만큼의 순위만 내려가고, 그 안에 있는 건 순위·팀명·노래뿐이다.
@@ -815,6 +842,127 @@ function setTeams(b) {
   refreshView();
   return { ok: true };
 }
+/* ---------- 초청 공연(단체 - 곡) ---------- */
+function guestsNorm(arr) {
+  if (!Array.isArray(arr)) arr = [];
+  const out = [];
+  for (let i = 0; i < arr.length && out.length < 60; i++) {
+    const g = arr[i] || {};
+    const group = String(g.group === undefined || g.group === null ? '' : g.group).replace(/[\r\n\t]+/g, ' ').trim().slice(0, 60);
+    const song = String(g.song === undefined || g.song === null ? '' : g.song).replace(/[\r\n\t]+/g, ' ').trim().slice(0, 60);
+    if (group || song) out.push({ group: group, song: song });
+  }
+  return out;
+}
+function guestsOf(m) {
+  let arr = [];
+  try { arr = JSON.parse(String((m && m.guests) || '[]')); } catch (x) { arr = []; }
+  return guestsNorm(arr);
+}
+/* 관리자: 초청 공연 목록 저장(한 번에 통째로) */
+function setGuests(b) {
+  ensureInit();
+  if (String(b.pin) !== String(getPinValue())) return { ok: false, error: 'auth' };
+  const m = stateMap();
+  const list = guestsNorm(b.guests || []);
+  m.guests = JSON.stringify(list);
+  propSet('SN_STATE', JSON.stringify(m));
+  refreshView();
+  return { ok: true, count: list.length, guests: list };
+}
+
+/* ---------- 행운권 추첨(경품 + 당첨번호) ---------- */
+function prizesNorm(arr) {
+  if (!Array.isArray(arr)) arr = [];
+  const out = [];
+  for (let i = 0; i < arr.length && out.length < 300; i++) {
+    const p = arr[i] || {};
+    const name = String(p.name === undefined || p.name === null ? '' : p.name).replace(/[\r\n\t]+/g, ' ').trim().slice(0, 80);
+    const rawNum = (p.number === undefined || p.number === null || p.number === '') ? '' : String(p.number).replace(/[\r\n\t]+/g, ' ').trim().slice(0, 20);
+    if (name || rawNum) out.push({ name: name, number: rawNum === '' ? null : rawNum });
+  }
+  return out;
+}
+function prizesOf(m) {
+  let arr = [];
+  try { arr = JSON.parse(String((m && m.prizes) || '[]')); } catch (x) { arr = []; }
+  return prizesNorm(arr);
+}
+function ticketsNorm(arr) {
+  if (!Array.isArray(arr)) arr = [];
+  const out = [];
+  for (let i = 0; i < arr.length && out.length < 3000; i++) {
+    const t = String(arr[i] === undefined || arr[i] === null ? '' : arr[i]).replace(/[\r\n\t]+/g, ' ').trim().slice(0, 20);
+    if (t !== '') out.push(t);
+  }
+  return out;
+}
+function ticketsOf(m) {
+  let arr = [];
+  try { arr = JSON.parse(String((m && m.tickets) || '[]')); } catch (x) { arr = []; }
+  return ticketsNorm(arr);
+}
+/* 관리자: 경품 목록 저장 */
+function setPrizes(b) {
+  ensureInit();
+  if (String(b.pin) !== String(getPinValue())) return { ok: false, error: 'auth' };
+  const m = stateMap();
+  const list = prizesNorm(b.prizes || []);
+  m.prizes = JSON.stringify(list);
+  propSet('SN_STATE', JSON.stringify(m));
+  refreshView();
+  return { ok: true, count: list.length, prizes: list };
+}
+/* 관리자: 당첨권 번호 풀 저장(1,2,3… 또는 직접 나열) */
+function setTickets(b) {
+  ensureInit();
+  if (String(b.pin) !== String(getPinValue())) return { ok: false, error: 'auth' };
+  const m = stateMap();
+  const list = ticketsNorm(b.tickets || []);
+  m.tickets = JSON.stringify(list);
+  propSet('SN_STATE', JSON.stringify(m));
+  refreshView();
+  return { ok: true, count: list.length };
+}
+/* 관리자: 아직 안 쓰인 번호 중에서 무작위로 1개 뽑아 경품에 붙인다 */
+function drawPrize(b) {
+  ensureInit();
+  if (String(b.pin) !== String(getPinValue())) return { ok: false, error: 'auth' };
+  const m = stateMap();
+  const prizes = prizesOf(m);
+  const tickets = ticketsOf(m);
+  const idx = Number(b.index);
+  if (!isFinite(idx) || idx < 0 || idx >= prizes.length) return { ok: false, error: 'bad index' };
+  const used = {};
+  for (let i = 0; i < prizes.length; i++) if (i !== idx && prizes[i].number !== null) used[prizes[i].number] = 1;
+  const free = [];
+  for (let i = 0; i < tickets.length; i++) {
+    if (!used[tickets[i]] && (prizes[idx].number === null || prizes[idx].number !== tickets[i])) free.push(tickets[i]);
+  }
+  if (!free.length) return { ok: false, error: 'no tickets' };
+  const pick = free[Math.floor(Math.random() * free.length)];
+  prizes[idx].number = pick;
+  m.prizes = JSON.stringify(prizes);
+  propSet('SN_STATE', JSON.stringify(m));
+  refreshView();
+  return { ok: true, number: pick, prizes: prizes };
+}
+/* 관리자: 당첨번호 직접 입력(빈 값이면 해제) */
+function setPrizeWinner(b) {
+  ensureInit();
+  if (String(b.pin) !== String(getPinValue())) return { ok: false, error: 'auth' };
+  const m = stateMap();
+  const prizes = prizesOf(m);
+  const idx = Number(b.index);
+  if (!isFinite(idx) || idx < 0 || idx >= prizes.length) return { ok: false, error: 'bad index' };
+  const raw = (b.number === undefined || b.number === null) ? '' : String(b.number).replace(/[\r\n\t]+/g, ' ').trim().slice(0, 20);
+  prizes[idx].number = raw === '' ? null : raw;
+  m.prizes = JSON.stringify(prizes);
+  propSet('SN_STATE', JSON.stringify(m));
+  refreshView();
+  return { ok: true, number: prizes[idx].number, prizes: prizes };
+}
+
 function seedDemo(b) {
   ensureInit();
   if (String(b.pin) !== String(getPinValue())) return { ok: false, error: 'auth' };

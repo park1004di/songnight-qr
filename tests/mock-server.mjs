@@ -12,7 +12,7 @@ let S, votes, quiz, questions, pws, J, CR;
 const CP = (()=>{ const m={exports:{}}; new Function('module', fs.readFileSync(path.join(ROOT,'credits-parse.js'),'utf8'))(m); return m.exports; })();
 let crOld=false, crNoStart=false;
 function seed(){
-  S={mode:'idle_closed',question:'',pin:'1226',revealStep:0,teams:'김철수(솔로몬 상점가)|박미영(양곤 한인교회 찬양팀)|이동현(플렉스패스 듀오)|최수진(한글학교 엄마합창단)|정대호(해병전우회 김영웅)|한지우(양곤 직장인 밴드)',songs:'내 사랑 내 고향|하늘을 달리다|아로요|그리움의 약속|아 버지|붉은 노을',highlightTeam:''};
+  S={mode:'idle_closed',question:'',pin:'1226',revealStep:0,guests:[],prizes:[],tickets:[],teams:'김철수(솔로몬 상점가)|박미영(양곤 한인교회 찬양팀)|이동현(플렉스패스 듀오)|최수진(한글학교 엄마합창단)|정대호(해병전우회 김영웅)|한지우(양곤 직장인 밴드)',songs:'내 사랑 내 고향|하늘을 달리다|아로요|그리움의 약속|아 버지|붉은 노을',highlightTeam:''};
   votes=[]; quiz=[]; J={scores:[],vw:50,prize:''}; CR={saved:CR?CR.saved:null,loop:false,startedAt:0};   // 명단(saved)은 초기화해도 유지 — 실서버 v16 과 같게
   questions=[['q1',1,'mc','미얀마의 옛 수도는 양곤 — 현재 수도는 어디인가요?','양곤|만달레이|바간|네피도',3,'네피도 — 현재 미얀마의 수도예요. 한때 수도였던 곳은 양곤입니다.'],['q2',2,'mc','한국의 설날에 먹는 대표 음식은?','떡국|김치찌개|삼계탕|팥죽',0,'떡국'],['q3',3,'dt','미얀마어로 "감사합니다"는?','','체주팅바데','체주팅바데'],['q4',4,'mc','"밍갈라바"의 뜻은?','안녕하세요|감사합니다|죄송합니다|잘자요',0,'안녕하세요'],['q5',5,'dt','대상 상품은?','','항공권','대한항공 왕복 항공권'],['q6',6,'dt','한국과 미얀마의 시차는?','','2시간 30분','2시간 30분'],['q7',7,'mc','송년회 호텔 이름은?','세던나|롯데호텔|챠트리움|인야호텔',1,'롯데호텔']];
 }
@@ -54,8 +54,23 @@ function revealedFinal(){ const all=computeFinal(teamObjs(),counts(),jList(teamO
   return {rows:shown.slice(0).sort((a,b)=>a.rank-b.rank||a.i-b.i).map(r=>({rank:r.rank,team:r.team,song:r.song||''})), last:shown.length?shown[shown.length-1]:null, all}; }
 /* 크레딧 원문 — 화면과 같은 해석기(credits-parse.js)를 쓴다. 기본값 29곳, 저장본이 있으면 그것. */
 function creditsRaw(){ const d=CP.CREDITS_DEFAULT; const c=CR.saved||{}; return {heading:c.heading||d.heading,title:c.title||d.title,credits:c.credits!==undefined?c.credits:d.credits,end:c.end||d.end,speed:c.speed||'normal'}; }
+/* ---------- 초청 공연(단체 - 곡) · 행운권(경품 + 당첨번호) ---------- */
+function jsonArr(v){ if(typeof v==='string'){ try{ return JSON.parse(v); }catch(e){ return []; } } return v; }
+function guestsNorm(arr){ arr=jsonArr(arr); if(!Array.isArray(arr))arr=[]; const out=[];
+  for(let i=0;i<arr.length&&out.length<60;i++){ const g=arr[i]||{};
+    const group=String(g.group??'').replace(/[\r\n\t]+/g,' ').trim().slice(0,60);
+    const song=String(g.song??'').replace(/[\r\n\t]+/g,' ').trim().slice(0,60);
+    if(group||song) out.push({group,song}); } return out; }
+function prizesNorm(arr){ arr=jsonArr(arr); if(!Array.isArray(arr))arr=[]; const out=[];
+  for(let i=0;i<arr.length&&out.length<300;i++){ const p=arr[i]||{};
+    const name=String(p.name??'').replace(/[\r\n\t]+/g,' ').trim().slice(0,80);
+    const raw=(p.number===undefined||p.number===null||p.number==='')?'':String(p.number).replace(/[\r\n\t]+/g,' ').trim().slice(0,20);
+    if(name||raw) out.push({name,number:raw===''?null:raw}); } return out; }
+function ticketsNorm(arr){ arr=jsonArr(arr); if(!Array.isArray(arr))arr=[]; const out=[];
+  for(let i=0;i<arr.length&&out.length<3000;i++){ const t=String(arr[i]??'').replace(/[\r\n\t]+/g,' ').trim().slice(0,20);
+    if(t!=='') out.push(t); } return out; }
 function getStateBase(){ const teams=S.teams.split('|'),songs=S.songs.split('|'); const p=S.mode.split('_'); const q=S.question?JSON.parse(S.question):null;
-  return {ok:true,mode:p[0],closed:p[1]!=='open',question:q,teams:teams.map((t,i)=>({name:t,song:songs[i]||''})),votes:[],voteCount:votes.length,votedTables:votes.map(v=>+v.table).sort((a,b)=>a-b),answerOrder:q?quiz.filter(x=>x.qid===q.id).sort((a,b)=>a.ts-b.ts).map(x=>+x.table):[],answers:(q&&p[0]==='quiz'&&p[1]!=='open')?quiz.filter(x=>x.qid===q.id).sort((a,b)=>a.ts-b.ts).map(x=>({table:+x.table,answer:q.type==='mc'?+x.answer:String(x.answer),ts:x.ts})):[],highlightTeam:S.highlightTeam}; }
+  return {ok:true,mode:p[0],closed:p[1]!=='open',question:q,teams:teams.map((t,i)=>({name:t,song:songs[i]||''})),votes:[],voteCount:votes.length,votedTables:votes.map(v=>+v.table).sort((a,b)=>a-b),answerOrder:q?quiz.filter(x=>x.qid===q.id).sort((a,b)=>a.ts-b.ts).map(x=>+x.table):[],guests:guestsNorm(S.guests),prizes:prizesNorm(S.prizes),tickets:ticketsNorm(S.tickets),answers:(q&&p[0]==='quiz'&&p[1]!=='open')?quiz.filter(x=>x.qid===q.id).sort((a,b)=>a.ts-b.ts).map(x=>({table:+x.table,answer:q.type==='mc'?+x.answer:String(x.answer),ts:x.ts})):[],highlightTeam:S.highlightTeam}; }
 function getState(){ const o=getStateBase(); if(VOTE_MODE==='v15') o.voteKind='score10';
   if(o.mode==='result'||o.mode==='winner'){ const rf=revealedFinal(), rc=revealCount(), step=Math.min(revealStep(),rc);
     o.final = o.mode==='winner' ? rf.all.filter(r=>r.rank===1).map(r=>({rank:r.rank,team:r.team,song:r.song||''})) : rf.rows;
@@ -67,6 +82,20 @@ function act(a,b){
   if(failNext&&a===failNext){ if(--failLeft<=0) failNext=''; return {ok:false,error:'Exception: 테스트용 실패'}; }
   switch(a){
     case 'getState': return getState();
+    case 'setGuests': { if(!auth(b))return{ok:false,error:'auth'}; S.guests=guestsNorm(b.guests||[]); return{ok:true,count:S.guests.length,guests:S.guests}; }
+    case 'setPrizes': { if(!auth(b))return{ok:false,error:'auth'}; S.prizes=prizesNorm(b.prizes||[]); return{ok:true,count:S.prizes.length,prizes:S.prizes}; }
+    case 'setTickets': { if(!auth(b))return{ok:false,error:'auth'}; S.tickets=ticketsNorm(b.tickets||[]); return{ok:true,count:S.tickets.length}; }
+    case 'drawPrize': { if(!auth(b))return{ok:false,error:'auth'}; const idx=Number(b.index);
+      if(!isFinite(idx)||idx<0||idx>=S.prizes.length) return{ok:false,error:'bad index'};
+      const used={}; S.prizes.forEach((p,i)=>{ if(i!==idx&&p.number!==null) used[p.number]=1; });
+      const free=S.tickets.filter(t=>!used[t]&&(S.prizes[idx].number===null||S.prizes[idx].number!==t));
+      if(!free.length) return{ok:false,error:'no tickets'};
+      const pick=free[Math.floor(Math.random()*free.length)];
+      S.prizes[idx].number=pick; return{ok:true,number:pick,prizes:S.prizes}; }
+    case 'setPrizeWinner': { if(!auth(b))return{ok:false,error:'auth'}; const idx=Number(b.index);
+      if(!isFinite(idx)||idx<0||idx>=S.prizes.length) return{ok:false,error:'bad index'};
+      const raw=(b.number===undefined||b.number===null)?'':String(b.number).replace(/[\r\n\t]+/g,' ').trim().slice(0,20);
+      S.prizes[idx].number=raw===''?null:raw; return{ok:true,number:S.prizes[idx].number,prizes:S.prizes}; }
     case '__bulkAnswers': { const q=S.question?JSON.parse(S.question):null; if(!q)return{ok:false}; const arr=JSON.parse(b.list||'[]'); let t=Date.now(); for(const [tb,an] of arr){ if(!quiz.some(x=>String(x.table)===String(tb)&&x.qid===q.id)) quiz.push({table:tb,qid:q.id,answer:an,ts:t++}); } return{ok:true,n:arr.length}; }
     case 'version': return {ok:true,version:'mock-'+VOTE_MODE};
     case 'adminLogin': return {ok:auth(b)};
@@ -132,7 +161,7 @@ http.createServer((req,res)=>{
     Object.assign(b,{to:p.to,dir:p.dir,list:p.list,table:p.table,team:p.team,qid:p.qid,answer:p.answer,pin:p.pin,mode:p.mode,open:p.open,q:p.q});
     /* 평평한 쿼리로도 teams/songs/scores 가 오도록(앱은 객체값을 d 에 실어 보내지만 테스트는 평평하게 보낸다).
        없는 값은 덮어쓰지 않는다 — d 로 온 값을 지우지 않도록. */
-    for(const k of ['teams','songs','scores','credits','creditsTitle','creditsEnd','creditsHeading','voteWeight','prize','id','item','loop']){ if(p[k]!==undefined) b[k]=p[k]; }
+    for(const k of ['teams','songs','scores','credits','creditsTitle','creditsEnd','creditsHeading','voteWeight','prize','id','item','loop','guests','prizes','tickets','index','number']){ if(p[k]!==undefined) b[k]=p[k]; }
     if(p.scores!==undefined) b.scores=p.scores; if(p.pw!==undefined) b.pw=p.pw;
     const out=JSON.stringify(act(p.action,b)); log.push(p.action);
     return setTimeout(()=>{ res.writeHead(200,{'Content-Type':'application/json','Access-Control-Allow-Origin':'*'}); res.end(out); }, LAG);

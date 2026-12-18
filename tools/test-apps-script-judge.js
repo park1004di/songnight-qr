@@ -49,7 +49,7 @@ const V = (t, sc) => call('vote', { table: t, scores: Array.isArray(sc) ? sc.joi
 /* 기본 시드는 6팀(2026-12-11 결정). 아래 계산 시나리오는 5팀 기준이라 시드 뒤 5팀으로 맞춘다 */
 function seed5() { call('seedDemo', { pin: PIN }); call('setTeams', { pin: PIN, teams: '김철수(솔로몬 상점가)|박미영(양곤 한인교회 찬양팀)|이동현(플렉스패스 듀오)|최수진(한글학교 엄마합창단)|정대호(해병전우회 김영웅)', songs: '내 사랑 내 고향|하늘을 달리다|아로요|그리움의 약속|아 버지' }); }
 const avgOf = (st, i) => (st.final.find(x => x.i === i) || {}).avg;
-ok('version v16-reveal', call('version').version === 'v16-reveal', call('version').version);
+ok('version v16-reveal', call('version').version === 'v17-guests-raffle', call('version').version);
 call('seedDemo', { pin: PIN });
 { const s6 = call('getState', {}); ok('기본 시드 6팀', (s6.teams || []).length === 6, JSON.stringify((s6.teams || []).map(t => t.name)));
   call('setMode', { pin: PIN, mode: 'vote', open: 'true' });
@@ -169,8 +169,8 @@ call('setMode', { pin: PIN, mode: 'vote', open: 'true' });
 ok('복원 뒤에도 중복 거부', V(1, [1, 1, 1, 1, 1]).error === 'already voted');
 // selftest
 let t = call('selftest');
-ok('selftest 모두 통과 · v16-reveal', t.ok === true && t.version === 'v16-reveal' && t.passed === t.total, t.passed + '/' + t.total + ' ' + JSON.stringify(t.checks.filter(c => !c.ok)));
-ok('selftest 14개 점검(점수 형식·공개 단계·점수 비노출·후원자 영상 포함)', t.total === 14 && t.checks.some(c => /점수 투표 형식/.test(c.name) && c.ok) && t.checks.some(c => /공개 단계/.test(c.name) && c.ok) && t.checks.some(c => /점수 없음/.test(c.name) && c.ok) && t.checks.some(c => /후원자 영상/.test(c.name) && c.ok), t.total);
+ok('selftest 모두 통과 · v16-reveal', t.ok === true && t.version === 'v17-guests-raffle' && t.passed === t.total, t.passed + '/' + t.total + ' ' + JSON.stringify(t.checks.filter(c => !c.ok)));
+ok('selftest 16개 점검(점수 형식·공개 단계·점수 비노출·후원자 영상·초청 공연·행운권 포함)', t.total === 16 && t.checks.some(c => /점수 투표 형식/.test(c.name) && c.ok) && t.checks.some(c => /공개 단계/.test(c.name) && c.ok) && t.checks.some(c => /점수 없음/.test(c.name) && c.ok) && t.checks.some(c => /후원자 영상/.test(c.name) && c.ok) && t.checks.some(c => /초청 공연/.test(c.name) && c.ok) && t.checks.some(c => /행운권/.test(c.name) && c.ok), t.total);
 // 옛 1표 기록이 남아 있으면 selftest 가 알려 준다
 sheet('votes').rows.push([new Date(), 9, 2]);
 propStore.delete('SN_MIRROR_V'); propStore.delete('SN_INIT'); cacheStore.clear();

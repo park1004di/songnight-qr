@@ -105,6 +105,28 @@ const PORT = 9500 + Math.floor(Math.random() * 200);
   const raw = JSON.stringify(bN);
   ok('크레딧 응답에 점수 필드 없음', !['votePts', 'judgePts', 'avg', 'voters', 'weights'].some(w => raw.indexOf(w) >= 0), raw.slice(0, 160));
 
+  /* ----------增加到总数：招待公演 + 行幸权 ---------- */
+  const GUESTS = [{ group: '한글학교', song: '곡A' }, { group: '한글학교', song: '곡B' }, { group: '관악서', song: '노래' }];
+  const mG = await mock.call('setGuests', { pin: '1226', guests: GUESTS });
+  const bG = be.call('setGuests', { pin: '1226', guests: GUESTS });
+  const mGs = (await mock.call('getState')).guests, bGs = be.call('getState').guests;
+  ok('초청 공연 저장·응답 동일', mG.ok === true && bG.ok === true && JSON.stringify(mGs) === JSON.stringify(bGs), JSON.stringify(mGs));
+
+  const PRIZES = [{ name: '1등 경품', number: null }, { name: '2등 경품', number: null }];
+  await mock.call('setPrizes', { pin: '1226', prizes: PRIZES });
+  be.call('setPrizes', { pin: '1226', prizes: PRIZES });
+  await mock.call('setTickets', { pin: '1226', tickets: ['1', '2', '3'] });
+  be.call('setTickets', { pin: '1226', tickets: ['1', '2', '3'] });
+  const mP = (await mock.call('getState')).prizes, bP = be.call('getState').prizes;
+  ok('경품·번호 저장·응답 동일', JSON.stringify(mP) === JSON.stringify(bP), JSON.stringify(bP));
+  const mD = await mock.call('drawPrize', { pin: '1226', index: 0 });
+  const bD = be.call('drawPrize', { pin: '1226', index: 0 });
+  ok('추첨 결과 형식 동일(무작위 값은 달라도 됨)', mD.ok === true && bD.ok === true && !!mD.number && !!bD.number && mD.number.length === bD.number.length, JSON.stringify({ m: mD.number, b: bD.number }));
+  const mW = await mock.call('setPrizeWinner', { pin: '1226', index: 1, number: '37' });
+  const bW = be.call('setPrizeWinner', { pin: '1226', index: 1, number: '37' });
+  /* 1등 번호는 앞에서 무작위로 뽑힌 값이라 둘이 다를 수 있다 → 직접 입력한 2등만 비교 */
+  ok('번호 직접 입력 반영(2등 37번)', mW.prizes[1].number === '37' && bW.prizes[1].number === '37' && mW.prizes[1].name === bW.prizes[1].name, JSON.stringify({ m: mW.prizes[1], b: bW.prizes[1] }));
+
   mock.p.kill();
   console.log('\n  → ' + pass + '/' + (pass + fail) + ' 통과' + (fail ? ' · 실패 ' + fail : ''));
   process.exit(fail ? 1 : 0);
