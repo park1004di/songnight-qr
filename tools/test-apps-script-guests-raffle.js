@@ -135,7 +135,31 @@ st = call('getState');
 ok('초기화 후에도 초대공연 유지', st.guests.length === 1 && st.guests[0].group === '유지확인', JSON.stringify(st.guests));
 ok('초기화 후에도 경품 유지', st.prizes.length === 1 && st.prizes[0].name === '유지확인 경품', JSON.stringify(st.prizes));
 
-/* ---------- 8. selftest ---------- */
+/* ---------- 8. 화면 전환 모드(guests · prizes) ---------- */
+call('setMode', { pin: PIN, mode: 'guests', open: 'true' });
+st = call('getState');
+ok('mode guests 그대로 나옴', st.mode === 'guests', st.mode);
+call('setMode', { pin: PIN, mode: 'prizes', open: 'true' });
+st = call('getState');
+ok('mode prizes 그대로 나옴', st.mode === 'prizes', st.mode);
+call('setMode', { pin: PIN, mode: 'idle', open: 'false' });
+ok('대기 화면으로 돌아감', call('getState').mode === 'idle');
+
+/* ---------- 9. lastDraw(방금 뽑은 당첨) ---------- */
+call('setPrizes', { pin: PIN, prizes: [{ name: 'A 경품', number: null }, { name: 'B 경품', number: null }] });
+call('setTickets', { pin: PIN, tickets: ['11', '12'] });
+st = call('getState');
+ok('아직 뽑은 적 없으면 lastDraw=null', st.lastDraw === null, JSON.stringify(st.lastDraw));
+r = call('drawPrize', { pin: PIN, index: 1 });
+ok('drawPrize 후 lastDraw 채워짐', r.lastDraw && r.lastDraw.index === 1 && r.lastDraw.number === r.number && r.lastDraw.at > 0, JSON.stringify(r.lastDraw));
+st = call('getState');
+ok('getState 에도 lastDraw', st.lastDraw && st.lastDraw.index === 1 && st.lastDraw.number === r.number, JSON.stringify(st.lastDraw));
+r = call('setPrizeWinner', { pin: PIN, index: 0, number: '77' });
+ok('setPrizeWinner 후 lastDraw 갱신', r.lastDraw && r.lastDraw.index === 0 && r.lastDraw.number === '77', JSON.stringify(r.lastDraw));
+r = call('setPrizeWinner', { pin: PIN, index: 0, number: '' });
+ok('번호 해제하면 lastDraw=null', r.lastDraw === null && call('getState').lastDraw === null, JSON.stringify(r.lastDraw));
+
+/* ---------- 10. selftest ---------- */
 const t = call('selftest', { pin: PIN });
 ok('selftest 모두 통과', t.ok === true && t.passed === t.total, t.passed + '/' + t.total + ' ' + JSON.stringify(t.checks.filter(c => !c.ok)));
 ok('selftest 에 초대공연·행운권 점검 포함', t.checks.some(c => /초청 공연/.test(c.name) && c.ok) && t.checks.some(c => /행운권/.test(c.name) && c.ok), JSON.stringify(t.checks.map(c => c.name).slice(-3)));

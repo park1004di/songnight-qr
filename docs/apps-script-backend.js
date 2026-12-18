@@ -295,6 +295,15 @@ function selftest(b) {
     if (tbad.length) throw new Error('행운권 번호 형식이 잘못됐습니다');
     return '경품 ' + pz.length + '개 · 번호 ' + tk.length + '개';
   });
+  chk('방금 뽑은 당첨(lastDraw) 형식 정상', function () {
+    const st = getState();
+    const d = st.lastDraw;
+    if (d === null || d === undefined) return '없음(null)';
+    if (typeof d !== 'object' || !isFinite(Number(d.index)) || typeof d.number !== 'string' || !d.number) {
+      throw new Error('lastDraw 형식이 잘못됐습니다: ' + JSON.stringify(d));
+    }
+    return d.index + '번 경품 · ' + d.number;
+  });
   chk('캐시 왕복', function () {
     cache().put('SN_SELFTEST', '1', 60);
     const v = cache().get('SN_SELFTEST');
@@ -372,7 +381,7 @@ function initStateProps() {
   propSet('SN_STATE', JSON.stringify({
     mode: 'idle_closed', question: '', pin: DEFAULT_PIN,
 teams: '1팀|2팀|3팀|4팀|5팀|6팀', songs: '|||||', highlightTeam: '', revealStep: 0,
-    creditsLoop: 'false', guests: '[]', prizes: '[]', tickets: '[]'
+    creditsLoop: 'false', guests: '[]', prizes: '[]', tickets: '[]', lastDraw: 'null'
   }));
 }
 function stateMap() { return propJson('SN_STATE', {}); }
@@ -529,7 +538,8 @@ function buildView() {
     /* ★ 초청 공연(단체·곡)과 행운권(경품·당첨번호) 목록 — 화면·관리자가 같이 쓰는 공개 정보.
        경품이 수십 개여도 전체를 한 번에 내려준다: getState 응답은 캐시 하나를 공유하므로
        서버에서 페이지를 나눌 수 없다(화면·폰·관리자가 같은 캐시를 본다) → 페이지 나눔은 화면 쪽. */
-    guests: guestsOf(m), prizes: prizesOf(m), tickets: ticketsOf(m)
+    guests: guestsOf(m), prizes: prizesOf(m), tickets: ticketsOf(m),
+    lastDraw: lastDrawOf(m)   /* 방금 뽑힌 당첨(null 이면 없음) — 화면이 축하 화면을 띄울 때 씀 */
   };
   /* 최종 순위(심사 합산)는 결과 공개(result)·우승자(winner) 화면에서만 — 그 전엔 필드 자체가 없다.
      ★ 공개는 5등부터 한 단계씩: revealStep 만큼의 순위만 내려가고, 그 안에 있는 건 순위·팀명·노래뿐이다.
@@ -897,6 +907,16 @@ function ticketsNorm(arr) {
   }
   return out;
 }
+/* 방금 뽑힌 당첨(화면이 '지금 축하할 경품' 을 알고 그 페이지로 넘어가게) */
+function lastDrawOf(m) {
+  let d = null;
+  try { d = JSON.parse(String((m && m.lastDraw) || 'null')); } catch (x) { d = null; }
+  if (!d || typeof d !== 'object') return null;
+  const idx = Number(d.index);
+  const num = (d.number === undefined || d.number === null || d.number === '') ? '' : String(d.number).trim().slice(0, 20);
+  if (!isFinite(idx) || num === '') return null;
+  return { index: idx, number: num, at: Number(d.at || 0) };
+}
 function ticketsOf(m) {
   let arr = [];
   try { arr = JSON.parse(String((m && m.tickets) || '[]')); } catch (x) { arr = []; }
@@ -943,9 +963,10 @@ function drawPrize(b) {
   const pick = free[Math.floor(Math.random() * free.length)];
   prizes[idx].number = pick;
   m.prizes = JSON.stringify(prizes);
+  m.lastDraw = JSON.stringify({ index: idx, number: pick, at: Date.now() });
   propSet('SN_STATE', JSON.stringify(m));
   refreshView();
-  return { ok: true, number: pick, prizes: prizes };
+  return { ok: true, number: pick, prizes: prizes, lastDraw: lastDrawOf(m) };
 }
 /* 관리자: 당첨번호 직접 입력(빈 값이면 해제) */
 function setPrizeWinner(b) {
@@ -958,9 +979,10 @@ function setPrizeWinner(b) {
   const raw = (b.number === undefined || b.number === null) ? '' : String(b.number).replace(/[\r\n\t]+/g, ' ').trim().slice(0, 20);
   prizes[idx].number = raw === '' ? null : raw;
   m.prizes = JSON.stringify(prizes);
+  m.lastDraw = raw === '' ? 'null' : JSON.stringify({ index: idx, number: raw, at: Date.now() });
   propSet('SN_STATE', JSON.stringify(m));
   refreshView();
-  return { ok: true, number: prizes[idx].number, prizes: prizes };
+  return { ok: true, number: prizes[idx].number, prizes: prizes, lastDraw: lastDrawOf(m) };
 }
 
 function seedDemo(b) {

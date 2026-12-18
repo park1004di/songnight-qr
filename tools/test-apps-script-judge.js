@@ -170,7 +170,7 @@ ok('복원 뒤에도 중복 거부', V(1, [1, 1, 1, 1, 1]).error === 'already vo
 // selftest
 let t = call('selftest');
 ok('selftest 모두 통과 · v16-reveal', t.ok === true && t.version === 'v17-guests-raffle' && t.passed === t.total, t.passed + '/' + t.total + ' ' + JSON.stringify(t.checks.filter(c => !c.ok)));
-ok('selftest 16개 점검(점수 형식·공개 단계·점수 비노출·후원자 영상·초청 공연·행운권 포함)', t.total === 16 && t.checks.some(c => /점수 투표 형식/.test(c.name) && c.ok) && t.checks.some(c => /공개 단계/.test(c.name) && c.ok) && t.checks.some(c => /점수 없음/.test(c.name) && c.ok) && t.checks.some(c => /후원자 영상/.test(c.name) && c.ok) && t.checks.some(c => /초청 공연/.test(c.name) && c.ok) && t.checks.some(c => /행운권/.test(c.name) && c.ok), t.total);
+ok('selftest 17개 점검(점수 형식·공개 단계·점수 비노출·후원자 영상·초청 공연·행운권·당첨 표시 포함)', t.total === 17 && t.checks.some(c => /점수 투표 형식/.test(c.name) && c.ok) && t.checks.some(c => /공개 단계/.test(c.name) && c.ok) && t.checks.some(c => /점수 없음/.test(c.name) && c.ok) && t.checks.some(c => /후원자 영상/.test(c.name) && c.ok) && t.checks.some(c => /초청 공연/.test(c.name) && c.ok) && t.checks.some(c => /행운권/.test(c.name) && c.ok), t.total);
 // 옛 1표 기록이 남아 있으면 selftest 가 알려 준다
 sheet('votes').rows.push([new Date(), 9, 2]);
 propStore.delete('SN_MIRROR_V'); propStore.delete('SN_INIT'); cacheStore.clear();

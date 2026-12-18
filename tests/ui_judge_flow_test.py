@@ -154,7 +154,13 @@ with sync_playwright() as p:
 
     # ---------- 6) 대상 발표(최종 화면) ----------
     chk(click(adm, 'act-winner'), '관리자에서 "④ 대상 발표" 버튼 클릭')
-    adm.wait_for_timeout(2000)
+    # 스크린 폴링(2초)이 화면을 갱신한 뒤에 확인할 것 — 대기 후 바로 읽으면 아직 이전 화면이라 어긋난다
+    try:
+        scr.wait_for_selector('[data-kind=winner]', timeout=9000)
+        win_shown = True
+    except Exception:
+        win_shown = False
+    chk(win_shown, '스크린이 대상(우승자) 화면으로 전환')
     sbody = scr.inner_text('body')
     chk(has_text(scr, '가왕|대상', 8000), '스크린이 대상(우승자) 화면을 보여줌')
     st = api('getState')
