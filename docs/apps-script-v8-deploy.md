@@ -1,15 +1,20 @@
 # Apps Script 백엔드 버전 안내 + 배포 절차
 
 > 2026 송년회 QR 시스템 · 2026-12-11 기준
-> **배포본: `docs/apps-script-backend.js` (파일 딱 하나 — 표기 `v16-reveal`)** — `?action=version` 이 `v16-reveal` 이면 반영 완료
-> v16-reveal = v15-score(현재 운영) + **결과 공개 개편** + **후원자 영상(엔딩 크레딧)**
+> **배포본: `docs/apps-script-backend.js` (파일 딱 하나 — 표기 `v17-guests-raffle`)** — `?action=version` 이 `v17-guests-raffle` 이면 반영 완료
+> v17-guests-raffle = v15-score + **결과 공개 개편** + **후원자 영상(엔딩 크레딧)** + **초청 공연 · 행운권 추첨**
+> 　· ★ 초청 공연: `setGuests` (PIN) `{guests:[{group:"한글학교", song:"곡A"}]}` → getState 응답에 `guests:[{group,song}]` (항상 포함). 화면 표기는 `한글학교 - 곡A`.
+> 　· ★ 행운권 추첨: `setPrizes` (PIN) `{prizes:[{name:"경품명", number:null}]}` · `setTickets` (PIN) `{tickets:[1,2,3,...]}` → getState 응답에 `prizes`·`tickets`.
+> 　  `drawPrize` (PIN) `{index}` → 아직 안 쓰인 번호 중 무작위 1개(중복 없음) · `setPrizeWinner` (PIN) `{index, number}` → 번호 직접 입력(빈 값이면 해제).
+> 　  ★ 경품이 수십 개여도 **전체를 한 번에** 내려준다 — getState 응답은 캐시 하나를 화면·폰·관리자가 공유하므로 서버 페이지 분할은 불가. **페이지 나눔(한 10개 + 이전/다음)은 화면 쪽**에서 한다.
+> 　  ★ 초기화(seedDemo)해도 초대공연·경품·행운권 번호 목록은 유지된다.
 > 　· ★ 점수 비노출: result·winner 모드의 getState 응답에 점수 필드가 아예 없다(final 은 rank·team·song 만). 가리는 게 아니라 '서버 응답에 없는 것'. 내부 계산은 관리자 전용 getJudge 미리보기에만 남는다.
 > 　· ★ 공개는 3위까지 한 단계씩: 상태에 revealStep 이 생기고, 관리자가 '다음 순위 공개'를 누를 때마다 낮은 순위부터 한 칸씩 공개된다(팀수−2 단계). '대상 발표' 버튼으로 1위만.
 > 　· ★ 후원자 영상(엔딩 크레딧): mode 'credits' 일 때만 `credits:{heading, title, items:[{name,detail}], end, loop, speed, startedAt}` 를 내려준다. 점수·상금 표는 절대 포함하지 않는다.
 > 　  저장: 관리자 전용 `setCredits {heading, title, credits(원문), end, speed}` · 읽기: 관리자 전용 `getCredits`(원문 그대로 반환).
 > 　  화면 모드: `setMode {mode:'credits', loop:true|false}` — loop=true 가 '후원자 영상(반복)'(무한), false 가 '마무리 화면'(1회·마지막 인사에서 멈춤). '대기 화면으로' 로 언제든 빠져나온다.
 > 　  ★ 초기화(seedDemo)해도 후원자 명단은 지워지지 않는다. 해석기는 화면(credits-parse.js)과 서버가 같은 코드다.
-> 　· selftest: 점수 투표 형식 · 공개 단계 · 점수 비노출 · 후원자 영상 항목 포함.
+> 　· selftest 16항목: 점수 투표 형식 · 공개 단계 · 점수 비노출 · 후원자 영상 · 초청 공연 · 행운권.
 > v15-score = v14(현재 운영) + **가왕전 투표를 '테이블당 1팀 1표' → '팀마다 1~10점'으로 변경**
 > 　· vote 는 `scores`(팀 수만큼 1~10 정수, 모든 팀 필수)만 받고, 옛 형식(`team` 하나)은 `old format` 으로 거부. 테이블당 1회·수정 불가는 그대로.
 > 　· 집계: 팀별 평균 = 점수 합 ÷ 낸 테이블 수. 투표점수 = 평균 ÷ 10 × 투표 비율(만점 대비), 심사점수 = 심사 ÷ 100 × 심사 비율. 동점은 심사 높은 팀, 그래도 같으면 공동 순위.
@@ -55,7 +60,7 @@
 2. https://script.google.com → 기존 "2026 송년회 QR" 스크립트 열기.
 3. 편집기 기존 코드 **전부 지우고** 복사한 코드 붙여넣기 → 저장(Ctrl+S).
 4. 배포관리 → 새 버전 → 연필 → 버전 "새 버전" → 배포. (배포 대상·URL은 그대로)
-5. 아래 주소로 확인 → `{"ok":true,"version":"v16-reveal",...}` 이면 끝.
+5. 아래 주소로 확인 → `{"ok":true,"version":"v17-guests-raffle",...}` 이면 끝.
    https://script.google.com/macros/s/AKfycbwx_appi5DMa-pJ_s-Zu-lSpWpxsOiYxPaXG1qOsUqRrWn3mr0lAe2098vgJ67CDavHjg/exec?action=version
 
 붙여넣어도 **팀명·노래곡·출제 중 문제·빠른 정답 순위·테이블 비밀번호는 유지**됩니다.
