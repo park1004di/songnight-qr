@@ -78,12 +78,13 @@ const MODE_LABEL = {
   'idle': '⏸ 대기 화면', 'vote:open': '🎤 가왕전 투표 진행 중', 'vote:closed': '🗳 투표 마감 · 집계 중',
   'quiz:open': '❓ 퀴즈 진행 중', 'quiz:closed': '✔ 퀴즈 정답 공개', 'transit': '🎬 준비영상 상영 중',
   'result': '🏆 최종 결과 공개', 'winner': '👑 우승자 화면', 'songmain': '🎤 가왕전 메인화면', 'quizmain': '❓ 퀴즈 메인화면',
-  'credits': '🎬 후원자 영상', 'credits_loop': '🔁 후원자 영상(반복)'
+  'credits': '🎬 후원자 영상', 'credits_loop': '🔁 후원자 영상(반복)',
+  'guests': '🎤 초청공연', 'prizes': '🎁 행운권 추첨'
 };
 function modeKey(st){
   const m = st && st.mode || 'idle';
   if(m==='vote' || m==='quiz') return m + (st.closed ? ':closed' : ':open');
-  if(m==='transit' || m==='result' || m==='winner' || m==='songmain' || m==='quizmain' || m==='credits' || m==='credits_loop') return m;
+  if(m==='transit' || m==='result' || m==='winner' || m==='songmain' || m==='quizmain' || m==='credits' || m==='credits_loop' || m==='guests' || m==='prizes') return m;
   return 'idle';
 }
 function modeLabel(st){
@@ -93,6 +94,7 @@ function modeLabel(st){
   /* 크레딧은 mode 하나('credits') + loop 플래그로 구분한다(반복이면 '반복 재생') */
   if(k==='credits') s += creditsLoopOf(st) ? ' (반복 재생)' : ' (마무리 · 마지막 인사에서 멈춤)';
   if(k==='credits_loop') s = '🔁 후원자 영상(반복)';
+  if(k==='guests' || k==='prizes') s += evModeDetail(st, k);
   return s;
 }
 const ERR_TEXT = {auth:'PIN이 맞지 않습니다', network:'서버에 연결하지 못했습니다', timeout:'서버 응답이 늦습니다',
@@ -205,7 +207,7 @@ async function guestTick(tableNo){
   if(qid && localStorage.getItem(qKey) && !(st.answerOrder||[]).map(Number).includes(+tableNo) && !fresh(qKey)){ localStorage.removeItem(qKey); }
   const voted = !!localStorage.getItem(vKey);
   const answered = qid && !!localStorage.getItem(qKey);
-  const view = [k, qid, voted?'v':'', answered?'a':'', scoreVote(st)?'s':'', k==='credits' && creditsLoopOf(st)?'l':''].join('|');
+  const view = [k, qid, voted?'v':'', answered?'a':'', scoreVote(st)?'s':'', k==='credits' && creditsLoopOf(st)?'l':'', evGuestSig(st, k)].join('|');
   if(view === guestView) return;   // 같은 화면이면 손대지 않는다
   guestView = view;
   body.dataset.view = k;
@@ -219,6 +221,8 @@ async function guestTick(tableNo){
   if(k==='credits' || k==='credits_loop') return creditsLoopOf(st)
     ? guestDone(body, '❤️ 함께해 주셔서 감사합니다', '스크린에 이번 행사를 후원해 주신 분들이 소개됩니다. 맛있게 드세요!')
     : guestDone(body, '❤️ 올해 한 해 수고 많으셨습니다', '함께해 주셔서 감사합니다. 즐거운 연말 보내세요!');
+  if(k==='guests') return evGuestPhone(body, st);
+  if(k==='prizes') return evPrizePhone(body, st);
   if(k==='songmain') return guestDone(body, '🎤 가왕전이 곧 시작됩니다', '투표가 열리면 이 화면에 팀 목록이 나옵니다');
   if(k==='quizmain') return guestDone(body, '❓ 퀴즈가 곧 시작됩니다', '문제가 나오면 이 화면에서 바로 답할 수 있습니다');
   if(k==='credits') return creditsLoopOf(st)
@@ -446,6 +450,7 @@ function adminMain(pin){
         <button class="tab on" data-tab="song" role="tab" data-testid="tab-song">🎤 가왕전</button>
         <button class="tab" data-tab="quiz" role="tab" data-testid="tab-quiz">❓ 퀴즈</button>
         <button class="tab" data-tab="transit" role="tab" data-testid="tab-transit">🎬 영상 · 마무리</button>
+        <button class="tab" data-tab="event" role="tab" data-testid="tab-event">🎁 초청·행운권</button>
       </nav>
     </header>
 
@@ -535,6 +540,8 @@ function adminMain(pin){
         </div>
       </section>
 
+      <section class="pane" id="pane-event" data-pane="event" hidden>${evPaneHtml()}</section>
+
       <details class="a-tools" data-testid="admin-tools">
         <summary>⚙ 설정 · 준비 도구 (행사 전에만 사용)</summary>
         <div class="tool">
@@ -576,6 +583,11 @@ function adminMain(pin){
         <button class="btn" data-act="reveal" data-testid="act-reveal">✔ 정답 공개 · 마감</button>
         <button class="btn ghost" data-act="backToVote" data-testid="act-back-vote">↩ 가왕전 메인으로</button>
       </div>
+      <div class="dock" data-dock="event" hidden>
+        <button class="btn ghost" data-act="gPrev" data-testid="act-guest-prev-dock">◀ 이전 무대</button>
+        <button class="btn" data-act="gNext" data-testid="act-guest-next-dock">다음 무대 ▶</button>
+        <button class="btn" data-act="pzNext" data-testid="act-prize-next-dock">다음 경품 ▶</button>
+      </div>
       <div class="dock" data-dock="transit" hidden>
         <button class="btn" data-act="transit" data-testid="act-transit-dock">🎬 준비영상 띄우기</button>
       </div>
@@ -589,6 +601,7 @@ function adminMain(pin){
   adminLoadQuestions();
   judgeLoad();
   creditsLoad();
+  evBind();
   adminPoll();
   clearInterval(A.timer); A.timer = setInterval(adminPoll, ADMIN_POLL_MS);
 }
@@ -687,6 +700,7 @@ async function adminClick(e){
   if(act==='judgeSave') return judgeSave(t);
   if(act==='creditsLoop' || act==='creditsOnce' || act==='creditsRestart') return creditsPlay(t, act);
   if(act==='creditsSave') return creditsSave(t);
+  if(EV_ACTS.has(act)) return evClick(t, act);
   if(act==='creditsEdit'){ const ed = document.getElementById('crEdit'); ed.hidden = !ed.hidden; return; }
   if(act==='resultReveal'){
     const fs = await freshState();
@@ -809,11 +823,12 @@ function adminRender(failed){
   // 상태줄
   if(A.st){ $('aMode').textContent = modeLabel(st) + (st._pending ? ' · 반영 중' : ''); }
   $('aMode').dataset.mode = modeKey(st);
-  $('aHl').textContent = st.highlightTeam || '없음';
+  $('aHl').textContent = evHlText(st.highlightTeam) || '없음';
   const stale = !A.lastOk || Date.now()-A.lastOk > 10000;
   $('aDot').className = 'dot ' + (stale ? 'bad' : (failed ? 'warn' : 'ok'));
   $('aSync').textContent = A.lastOk ? (stale ? '⚠️ 서버 연결 끊김 — 마지막 확인 '+hhmmss(new Date(A.lastOk)) : '확인 '+hhmmss(new Date(A.lastOk))) : '';
   if(!A.st) return;
+  evRender(st);
 
   // 팀 카드: 처음 한 번 만들고, 이후에는 글자·득표·강조 클래스만 바꾼다
   const teams = st.teams || [], votes = st.votes || [];
@@ -1218,7 +1233,7 @@ async function qeClick(b){
    ?screen=vote|quiz|result|transit|songmain|quizmain : 그 화면만 고정해서 보여 준다 (기존 주소 유지).
    2초마다 상태를 받아, 화면 종류가 바뀔 때만 뼈대를 새로 만들고 나머지는 숫자·글자만 바꾼다. */
 const SCREEN_POLL_MS = 2000;
-const S = { kind:'', key:'', busy:false, lastOk:0 };
+const S = { kind:'', key:'', busy:false, lastOk:0, pzPage:1, pzTimer:0, pzPrev:null, pzPrevNames:[], pzPrevHl:'', pzHlSeen:'', pzSt:null, pzKeys:false };
 const TABLE_COUNT = 40;
 function adminMissing(st){
   const box = document.getElementById('aMiss'); if(!box) return;
@@ -1245,7 +1260,8 @@ function screenKindFor(st, fixed){
   if(m==='credits' || m==='credits_loop') return 'credits';
   if(m==='songmain') return 'songmain';
   if(m==='quizmain') return 'quizmain';
-  if(m==='credits') return 'credits';
+  if(m==='guests') return 'guests';
+  if(m==='prizes') return 'prizes';
   return 'idle';
 }
 async function screenTick(fixed){
@@ -1257,9 +1273,10 @@ async function screenTick(fixed){
     S.lastOk = Date.now(); screenOffline();
     const kind = screenKindFor(st, fixed);
     const qid = st.question ? String(st.question.id) : '';
-    const key = kind + '|' + (kind==='quiz' ? qid : '') + '|' + (st.teams||[]).map(t=>t.name).join('/') + finalSig(kind, st) + (kind==='credits' ? creditsSig(st) : '');
+    const key = kind + '|' + (kind==='quiz' ? qid : '') + '|' + (st.teams||[]).map(t=>t.name).join('/') + finalSig(kind, st) + (kind==='credits' ? creditsSig(st) : '') + evScreenSig(kind, st);
     if(key !== S.key){ S.key = key; S.kind = kind; screenBuild(kind, st); }
     screenUpdate(kind, st);
+    pzRemember(st);
   } finally { S.busy = false; }
 }
 function screenOffline(){
@@ -1322,7 +1339,7 @@ const EVENT_KICKER = '2026년 미얀마 한인회 송년회';
 const ORN = '<div class="s-orn"><i></i><b>✦</b><i></i></div>';
 const STAGE_HTML = '<div class="s-stage" id="sStage" hidden><small>지금 무대</small><b id="sStageName"></b><span id="sStageSong"></span></div>';
 function screenBuild(kind, st){
-  creditsStop();
+  creditsStop(); pzStop();
   if(kind!=='credits') sessionStorage.removeItem('sn_cr_key');   // 다른 화면을 거쳐 다시 틀면 처음부터
   document.body.classList.add('screen');
   screenFonts();
@@ -1362,6 +1379,10 @@ function screenBuild(kind, st){
       <h1 class="s-title huge">도전! 퀴즈</h1>${ORN}
       <p class="s-sub">문제가 나오면 테이블 폰으로 답을 제출해 주세요</p>
       <p class="s-sub">정답 공개 때 모든 테이블의 답이 스크린에 공개됩니다</p>`;
+  } else if(kind==='guests'){
+    inner = guestScreenHtml(st);
+  } else if(kind==='prizes'){
+    inner = prizeScreenHtml(st);
   } else if(kind==='credits' || kind==='credits_loop'){
     inner = creditsHtml(creditsData(st));
   } else if(kind==='transit'){
@@ -1374,7 +1395,7 @@ function screenBuild(kind, st){
     inner = `<div class="s-idle">${waitMediaHtml()}<h1 class="s-sr">2026 미얀마 한인회 송년의 밤</h1>
       <div class="s-stage s-stage-ov" id="sStage" hidden><small>지금 무대</small><b id="sStageName"></b><span id="sStageSong"></span></div></div>`;
   }
-  const fx = kind==='winner' ? ' winner' : (kind==='credits' ? ' credits' : (kind==='result' && Array.isArray(st.final) && st.final.length ? ' final' : ''));
+  const fx = kind==='winner' ? ' winner' : kind==='guests' ? ' ev guests' : kind==='prizes' ? ' ev prizes' : (kind==='credits' ? ' credits' : (kind==='result' && Array.isArray(st.final) && st.final.length ? ' final' : ''));
   $app.innerHTML = `<div class="s-frame${media ? ' media' : ''}${fx}" data-testid="screen-root" data-kind="${kind}"><div class="s-inner">${inner}</div></div>`;
   const v = document.getElementById('sVideo');
   if(v){
@@ -1384,6 +1405,7 @@ function screenBuild(kind, st){
     setTimeout(()=>{ if(v.readyState<2) showWait(); }, 2500);
   }
   if(kind==='credits') creditsStart(creditsData(st));
+  if(kind==='prizes') pzStart(st);
 }
 function screenUpdate(kind, st){
   const teams = st.teams || [];
@@ -1396,6 +1418,7 @@ function screenUpdate(kind, st){
   }
   // 투표 화면에서는 특정 팀을 강조하지 않는다(유도로 보일 수 있음)
   document.querySelectorAll('.s-li').forEach((row,i)=>row.classList.toggle('hl', kind!=='vote' && !!st.highlightTeam && teams[i] && teams[i].name===st.highlightTeam));
+  if(kind==='prizes') pzUpdate(st);
   if(kind==='vote'){
     const open = st.mode==='vote' && !st.closed;
     document.getElementById('sVStat').classList.toggle('closed', !open);
@@ -1564,7 +1587,7 @@ function winnerHtml(st){
     <div class="w-prize" data-testid="winner-prize"><small>부상</small><b>${esc(prize)}</b></div>`;
 }
 function screen(kind){
-  const valid = ['auto','idle','vote','quiz','result','winner','transit','songmain','quizmain','credits','credits_loop'];
+  const valid = ['auto','idle','vote','quiz','result','winner','transit','songmain','quizmain','credits','credits_loop','guests','prizes'];
   const fixed = valid.includes(kind) ? kind : 'auto';
   // 대기 이미지 주소를 먼저 확인한 뒤 화면을 그린다(1.5초 안에 답이 없으면 그냥 시작)
   Promise.race([waitRefresh(), new Promise(r=>setTimeout(r,1500))]).finally(()=>{
@@ -1739,6 +1762,429 @@ async function creditsPlay(btn, act){
   }
   return adminDo(btn, 'setMode', {mode:'credits', open:loop, loop}, {mode:'credits', closed:!loop},
     act==='creditsRestart' ? `✅ ${label}을 처음부터 다시 틉니다` : `✅ 스크린에 ${label}을 틀었습니다 — '대기 화면으로'를 누르면 돌아옵니다`, true);
+}
+
+/* ---------- 초청공연 · 행운권 추첨 (서버 v17-guests-raffle) ----------
+   서버 계약(MiniMax d996fe8):
+     getState 에 항상 guests:[{group,song}] · prizes:[{name, number|null}] · tickets:[...] (옛 서버면 필드 자체가 없다 → 빈 배열로 보고 '서버 업데이트 필요' 안내)
+     setGuests {guests} / setPrizes {prizes} / setTickets {tickets} / drawPrize {index} → {number, prizes} (번호가 없으면 error 'no tickets')
+     setPrizeWinner {index, number} (빈 값 = 해제). 화면 모드는 setMode 'guests' · 'prizes' (서버는 임의 모드 문자열을 받는다).
+   '지금 스크린에 나오는 줄'은 서버의 강조(highlightTeam) 칸에 표시한다 — 서버를 바꾸지 않기 위한 약속:
+     'guest:3'  초청공연 4번째 줄  /  'prize:5'  경품 6번째(추첨 전이면 긴장 화면, 번호가 붙으면 축하 화면)
+     'board:2'  행운권 당첨자 모아보기 2쪽  /  ''  (초청공연 전체 목록 · 당첨자 모아보기 1쪽)
+   가왕전 팀 이름과는 겹치지 않으므로 다른 화면의 '지금 무대' 표시에 영향이 없다(다른 화면으로 넘어가면 강조는 풀린다). */
+const EV_ACTS = new Set(['gAdd','gDel','gSave','gShow','gList','gPrev','gNext','pzSave','pzTickets','pzShow','pzDraw','pzSet','pzClear','pzNext','pzBoard','pzPagePrev','pzPageNext','pzCurDraw','pzCurSet','pzEdit']);
+const PZ_PER_PAGE = 10, PZ_AUTO_MS = 20000, G_MIN = 3, G_MAX = 30;
+function evHl(st){ const m = /^(guest|prize|board):(\d+)$/.exec(String(st && st.highlightTeam || '')); return m ? {k:m[1], i:+m[2]} : null; }
+function evGuests(st){ return Array.isArray(st && st.guests) ? st.guests.filter(g=>g && (g.group || g.song)).map(g=>({group:String(g.group||''), song:String(g.song||'')})) : []; }
+function evPrizes(st){ return Array.isArray(st && st.prizes) ? st.prizes.filter(p=>p).map(p=>({name:String(p.name||''), number:(p.number===null || p.number===undefined || p.number==='') ? null : String(p.number)})) : []; }
+function evTickets(st){ return Array.isArray(st && st.tickets) ? st.tickets.map(String) : []; }
+function evNewServer(st){ return !!st && Array.isArray(st.guests) && Array.isArray(st.prizes); }
+function guestLine(g){ return g.group && g.song ? `${g.group} - ${g.song}` : (g.group || g.song); }
+/* 당첨 번호 칸에 '12, 45' 처럼 여러 장을 적을 수 있다 → 화면에서는 번호마다 따로 크게 */
+function pzNums(n){ return String(n||'').split(/[\s,，、/]+/).map(x=>x.trim()).filter(Boolean); }
+function pzPages(n){ return Math.max(1, Math.ceil(n / PZ_PER_PAGE)); }
+function evHlText(h){
+  const m = evHl({highlightTeam:h}); if(!m) return h;
+  return m.k==='guest' ? `초청공연 ${m.i+1}번 무대` : m.k==='prize' ? `행운권 경품 ${m.i+1}번` : `당첨자 모아보기 ${m.i}쪽`;
+}
+function evModeDetail(st, k){
+  const h = evHl(st);
+  if(k==='guests'){ const g = h && h.k==='guest' ? evGuests(st)[h.i] : null; return g ? ` · ${guestLine(g)}` : ' · 전체 목록'; }
+  const p = h && h.k==='prize' ? evPrizes(st)[h.i] : null;
+  if(p) return ` · ${p.name} ` + (p.number ? `(당첨 ${p.number})` : '(추첨 전)');
+  return ` · 당첨자 모아보기 ${h && h.k==='board' ? h.i : 1}쪽`;
+}
+
+/* ===== 참가자 폰 ===== */
+function evGuestSig(st, k){
+  if(k==='guests') return String(st.highlightTeam||'') + JSON.stringify(evGuests(st));
+  if(k==='prizes') return String(st.highlightTeam||'') + JSON.stringify(evPrizes(st));
+  return '';
+}
+function evGuestPhone(body, st){
+  const h = evHl(st), g = h && h.k==='guest' ? evGuests(st)[h.i] : null;
+  if(!g) return guestDone(body, '🎤 초청공연', '스크린의 무대를 즐겨 주세요');
+  body.innerHTML = `<div class="done ev-ph" data-testid="guest-done">🎤 초청공연<span class="ev-ph-g" data-testid="phone-guest-group">${esc(g.group)}</span>${g.song ? `<span class="ev-ph-s">♪ ${esc(g.song)}</span>` : ''}</div>`;
+}
+function evPrizePhone(body, st){
+  const P = evPrizes(st), h = evHl(st), p = h && h.k==='prize' ? P[h.i] : null;
+  const won = P.map((x,i)=>Object.assign({i}, x)).filter(x=>x.number);
+  const list = won.length ? `<div class="ev-ph-list" data-testid="phone-prize-list"><b>지금까지 당첨 번호 (${won.length})</b>${won.map(x=>`<div><span>${esc(x.name)}</span><em>${esc(x.number)}</em></div>`).join('')}</div>` : '';
+  let head;
+  if(p && p.number) head = `<div class="done ev-ph win" data-testid="guest-done">🎉 축하합니다!<span class="ev-ph-s">${esc(p.name)}</span><span class="ev-ph-n" data-testid="phone-prize-number">${esc(p.number)}</span><span class="ev-ph-t">내 행운권 번호를 확인해 주세요</span></div>`;
+  else if(p) head = `<div class="done ev-ph" data-testid="guest-done">🎁 행운권 추첨<span class="ev-ph-t">이번 경품</span><span class="ev-ph-g" data-testid="phone-prize-name">${esc(p.name)}</span><span class="ev-ph-t">행운권을 손에 들고 기다려 주세요</span></div>`;
+  else head = `<div class="done ev-ph" data-testid="guest-done">🎁 행운권 추첨<span class="ev-ph-t">당첨 번호는 스크린과 아래 목록에서 확인하세요</span></div>`;
+  body.innerHTML = head + list;
+}
+
+/* ===== 스크린 ===== */
+function evScreenSig(kind, st){
+  if(kind==='guests') return '|' + String(st.highlightTeam||'') + JSON.stringify(evGuests(st));
+  if(kind==='prizes') return '|' + String(st.highlightTeam||'') + JSON.stringify(evPrizes(st));
+  return '';
+}
+function guestScreenHtml(st){
+  const G = evGuests(st), h = evHl(st), i = h && h.k==='guest' ? h.i : -1, g = G[i];
+  const dust = Array.from({length:18}, ()=>'<i></i>').join('');
+  if(g){
+    const nx = G[i+1];
+    return `<div class="w-rays ev-rays"></div><div class="w-dust">${dust}</div>
+      <p class="s-kicker ev-z">${EVENT_KICKER}</p>
+      <h1 class="s-title ev-z ev-gt">초청공연</h1>${ORN}
+      <div class="ev-z ev-gname${(g.group || g.song).length > 9 ? ' long' : ''}" data-testid="screen-guest-group">${esc(g.group || g.song)}</div>
+      ${g.group && g.song ? `<div class="ev-z ev-gsong" data-testid="screen-guest-song">♪ ${esc(g.song)}</div>` : ''}
+      ${nx ? `<p class="s-sub ev-z ev-gnext">다음 무대 · ${esc(guestLine(nx))}</p>` : ''}`;
+  }
+  const dense = G.length > 6 ? (G.length > 9 ? ' dense2' : ' dense') : '';
+  return `<div class="w-dust">${dust}</div><p class="s-kicker ev-z">${EVENT_KICKER}</p>
+    <h1 class="s-title big ev-z">초청공연</h1>${ORN}
+    ${G.length ? `<div class="s-lineup ev-z ev-glist${dense}" data-testid="screen-guest-list">${G.map((x,k)=>`<div class="s-li"><span class="no">${k+1}</span><span class="nm">${esc(x.group || x.song)}</span><span class="sg">${x.group && x.song ? '♪ ' + esc(x.song) : ''}</span></div>`).join('')}</div>`
+      : '<p class="s-sub ev-z">곧 무대가 시작됩니다</p>'}`;
+}
+function evConfetti(n){ return `<div class="ev-confetti" data-testid="screen-confetti">${Array.from({length:n}, ()=>'<i></i>').join('')}</div>`; }
+function prizeScreenHtml(st){
+  const P = evPrizes(st), h = evHl(st);
+  const dust = Array.from({length:18}, ()=>'<i></i>').join('');
+  const p = h && h.k==='prize' ? P[h.i] : null;
+  if(p && p.number){
+    const nums = pzNums(p.number), n = nums.length;
+    const sz = n<=1 ? ' n1' : n<=3 ? ' n3' : n<=6 ? ' n6' : ' nmany';
+    return `<div class="w-rays ev-rays"></div>${evConfetti(46)}
+      <p class="s-kicker ev-z">${EVENT_KICKER} · 행운권 추첨</p>
+      <h1 class="ev-z ev-congrats" data-testid="screen-congrats">축하합니다!</h1>${ORN}
+      <div class="ev-z ev-pzlabel">경품</div>
+      <div class="ev-z ev-pzname win${p.name.length > 18 ? ' long' : ''}" data-testid="screen-prize-name">${esc(p.name)}</div>
+      <div class="ev-z ev-nums${sz}" data-testid="screen-prize-number">${nums.map(x=>`<span><small>행운권</small>${esc(x)}<small>번</small></span>`).join('')}</div>`;
+  }
+  if(p){
+    return `<div class="w-rays ev-rays slow"></div><div class="w-dust">${dust}</div>
+      <p class="s-kicker ev-z">${EVENT_KICKER}</p>
+      <h1 class="s-title huge ev-z ev-luck" data-testid="screen-lucky-title">행운권 추첨</h1>${ORN}
+      <div class="ev-z ev-pzlabel">경품</div>
+      <div class="ev-z ev-pzname shimmer${p.name.length > 14 ? ' long' : ''}" data-testid="screen-prize-name">${esc(p.name)}</div>
+      <p class="s-sub ev-z ev-wait">행운권 번호를 확인해 주세요<span class="ev-dots"><i></i><i></i><i></i></span></p>`;
+  }
+  /* 당첨자 모아보기: 한 쪽에 10개씩, 2쪽 이상이면 '2 / 5 페이지' + ◀ ▶ (스크린 PC 마우스·화살표 키) + 20초 자동 넘김 */
+  const hs = String(st.highlightTeam||'');
+  if(h && h.k==='board' && S.pzHlSeen !== hs) S.pzPage = h.i;   /* 관리자가 쪽을 고르면 그 쪽부터 */
+  S.pzHlSeen = hs;
+  const pages = pzPages(P.length);
+  const pg = Math.min(Math.max(1, S.pzPage || 1), pages);
+  const rows = P.slice((pg-1)*PZ_PER_PAGE, pg*PZ_PER_PAGE).map((x,k)=>{ const i = (pg-1)*PZ_PER_PAGE + k;
+    return `<div class="pz-row${x.number ? ' won' : ''}" data-i="${i}" data-testid="screen-board-row"><span class="no">${i+1}</span><span class="nm">${esc(x.name)}</span>`
+      + `<span class="num">${x.number ? `🎉 <b>${esc(x.number)}</b>` : '<i>추첨 전</i>'}</span></div>`; }).join('');
+  const won = P.filter(x=>x.number).length;
+  return `<div class="w-dust">${dust}</div>
+    <h1 class="s-title ev-z pz-title">행운권 당첨 번호</h1>${ORN}
+    ${P.length ? `<div class="pz-board ev-z" data-testid="screen-board" data-page="${pg}" data-pages="${pages}">${rows}</div>` : '<p class="s-sub ev-z">곧 추첨을 시작합니다</p>'}
+    <div class="pz-foot ev-z">
+      ${pages > 1 ? `<button type="button" class="pz-nav" data-pz="-1" data-testid="screen-page-prev">◀ 이전</button>` : ''}
+      <span class="pz-sum">경품 ${P.length}개 · 발표 ${won}개${pages > 1 ? ` · <b data-testid="screen-page">${pg} / ${pages} 페이지</b>` : ''}</span>
+      ${pages > 1 ? `<button type="button" class="pz-nav" data-pz="1" data-testid="screen-page-next">다음 ▶</button>` : ''}
+    </div>`;
+}
+/* 직전 폴링과 비교해 새로 번호가 붙은 경품(null → 값)을 찾는다. 서버에는 '마지막 추첨' 기록이 없다. */
+function pzFresh(st){
+  /* 새 서버(b3a8f6f~): lastDraw {index, number, at} — at 이 바뀌면 새 추첨. 처음 본 값은 '새것'으로 치지 않는다. */
+  if(st && 'lastDraw' in st){
+    const L = st.lastDraw, at = L && L.number ? String(L.at || '') + '|' + L.index : '';
+    const first = S.pzLastAt === undefined;
+    const fresh = !first && at && at !== S.pzLastAt;
+    S.pzLastAt = at;
+    return fresh && evPrizes(st)[+L.index] ? +L.index : -1;
+  }
+  if(!S.pzPrev) return -1;
+  const P = evPrizes(st);
+  for(let i=0;i<P.length;i++) if(P[i].number && !S.pzPrev[i] && S.pzPrevNames[i]===P[i].name) return i;
+  return -1;
+}
+function pzRemember(st){ if(S.kind!=='prizes' && st && 'lastDraw' in st){ const L = st.lastDraw; S.pzLastAt = L && L.number ? String(L.at || '') + '|' + L.index : ''; }
+  const P = evPrizes(st); S.pzPrev = P.map(x=>x.number); S.pzPrevNames = P.map(x=>x.name); S.pzPrevHl = String(st.highlightTeam||''); }
+function pzStop(){ clearInterval(S.pzTimer); S.pzTimer = 0; }
+function pzGo(delta, st){
+  const pages = pzPages(evPrizes(st || S.pzSt).length);
+  S.pzPage = ((Math.max(1, S.pzPage||1) - 1 + delta + pages) % pages) + 1;
+  screenBuild('prizes', st || S.pzSt);   /* 내용은 그대로, 쪽만 바꿔 다시 그린다(S.key 는 손대지 않음) */
+}
+function pzStart(st){
+  S.pzSt = st;
+  pzStop();
+  const board = document.querySelector('[data-testid=screen-board]');
+  if(board && +board.dataset.pages > 1){
+    S.pzTimer = setInterval(()=>pzGo(1), PZ_AUTO_MS);
+    document.querySelectorAll('[data-pz]').forEach(b=>b.addEventListener('click', ()=>pzGo(+b.dataset.pz)));
+  }
+  if(!S.pzKeys){ S.pzKeys = true; document.addEventListener('keydown', e=>{ if(S.kind!=='prizes' || !document.querySelector('[data-testid=screen-board]')) return;
+    if(e.key==='ArrowRight' || e.key==='PageDown') pzGo(1); if(e.key==='ArrowLeft' || e.key==='PageUp') pzGo(-1); }); }
+}
+function pzUpdate(st){
+  S.pzSt = st;
+  const h = evHl(st);
+  const fi = pzFresh(st);
+  if(fi >= 0 && (!h || h.k==='board')){
+    /* 모아보기 중에 새 당첨이 생기면: 그 경품이 있는 쪽으로 넘어가 그 줄을 크게 */
+    const pg = Math.floor(fi / PZ_PER_PAGE) + 1;
+    if(pg !== (S.pzPage||1)){ S.pzPage = pg; pzGo(0, st); }
+    const row = document.querySelector(`.pz-row[data-i="${fi}"]`);
+    if(row){ row.classList.add('fresh'); const box = document.querySelector('.s-inner'); if(box && !box.querySelector('.ev-confetti')) box.insertAdjacentHTML('afterbegin', evConfetti(30)); }
+  }
+}
+
+/* ===== 관리자 ===== */
+function evPaneHtml(){
+  return `
+  <div class="ev-old j-msg bad" id="evOld" data-testid="ev-old" hidden>ℹ️ 서버 업데이트가 필요합니다 — Apps Script 에 'v17-guests-raffle' 서버 파일을 붙여넣고 새 버전으로 배포해야 초청공연·행운권 목록을 저장할 수 있습니다. (다른 화면은 지금도 그대로 쓸 수 있습니다)</div>
+  <div class="a-judge ev-box" data-testid="guest-root">
+    <div class="j-head"><b>🎤 초청공연</b><span class="j-step">단체 이름과 곡을 적고 저장 → 줄마다 '띄우기' → '다음 무대 ▶'</span></div>
+    <div class="g-rows" id="gRows" data-testid="guest-rows"></div>
+    <div class="te-count"><button type="button" class="btn ghost" data-act="gDel" data-testid="act-guest-del">− 빼기</button>
+      <b id="gCount" data-testid="guest-count"></b>
+      <button type="button" class="btn ghost" data-act="gAdd" data-testid="act-guest-add">+ 줄 추가</button></div>
+    <p class="pane-help">같은 단체가 여러 곡을 하면 줄을 나눠 적으세요 (예: 한글학교 - 곡A, 한글학교 - 곡B). 빈 줄은 저장할 때 빠집니다.</p>
+    <button type="button" class="btn" data-act="gSave" data-testid="act-guest-save">💾 초청공연 저장</button>
+    <div class="row2">
+      <button type="button" class="btn ghost" data-act="gList" data-testid="act-guest-list">📺 전체 목록 띄우기</button>
+      <button type="button" class="btn" data-act="gNext" data-testid="act-guest-next">다음 무대 ▶</button>
+    </div>
+    <div class="j-msg" id="gMsg" data-testid="guest-msg"></div>
+  </div>
+
+  <div class="a-judge ev-box" data-testid="prize-root">
+    <div class="j-head"><b>🎁 행운권 추첨</b><span class="j-step">경품 목록 저장 → 경품 띄우기 → 번호 입력(또는 🎲 무작위) → 축하 화면 → 다음 경품</span></div>
+    <div class="pz-cur" id="pzCur" data-testid="prize-current"></div>
+    <div class="row2">
+      <button type="button" class="btn ghost" data-act="pzBoard" data-testid="act-prize-board">📋 당첨자 모아보기 띄우기</button>
+      <button type="button" class="btn" data-act="pzNext" data-testid="act-prize-next">다음 경품 ▶</button>
+    </div>
+    <div class="row2 pz-pg">
+      <button type="button" class="btn ghost" data-act="pzPagePrev" data-testid="act-page-prev">◀ 이전 페이지</button>
+      <button type="button" class="btn ghost" data-act="pzPageNext" data-testid="act-page-next">다음 페이지 ▶</button>
+    </div>
+    <p class="pane-help">모아보기는 한 쪽에 10개씩 나오고 20초마다 다음 쪽으로 넘어갑니다. 위 버튼으로 바로 넘길 수도 있습니다.</p>
+    <div class="pz-list" id="pzList" data-testid="prize-list"></div>
+    <button type="button" class="btn ghost cr-edit-btn" data-act="pzEdit" data-testid="prize-edit-open">✏️ 경품 목록 고치기 · 행운권 번호 범위</button>
+    <div class="pz-edit" id="pzEditBox" data-testid="prize-edit-box" hidden>
+      <label class="cr-f">경품 목록 <small>한 줄에 경품 하나 · 같은 경품이 여러 개면 여러 줄로 · 최대 300개</small>
+        <textarea id="pzText" rows="10" spellcheck="false" data-testid="prize-text" placeholder="롯데호텔 숙박권&#10;대한항공 왕복 항공권&#10;노래방 쿠폰"></textarea></label>
+      <p class="cr-count" id="pzTextCount" data-testid="prize-text-count"></p>
+      <button type="button" class="btn" data-act="pzSave" data-testid="act-prize-save">💾 경품 목록 저장</button>
+      <div class="pz-tk">행운권 번호 <input type="number" id="tkFrom" min="0" value="1" data-testid="ticket-from"> ~ <input type="number" id="tkTo" min="1" placeholder="300" data-testid="ticket-to"> 번
+        <button type="button" class="btn ghost" data-act="pzTickets" data-testid="act-ticket-save">번호 저장</button></div>
+      <p class="pane-help" id="tkInfo" data-testid="ticket-info"></p>
+    </div>
+    <div class="j-msg" id="pzMsg" data-testid="prize-msg"></div>
+  </div>`;
+}
+const EV = { gRows:null, gDirty:false, pzDirty:false, listSig:'', curSig:'' };
+function evBind(){
+  const g = document.getElementById('gRows'); if(!g) return;
+  g.addEventListener('input', ()=>{ EV.gDirty = true; });
+  const t = document.getElementById('pzText');
+  t.addEventListener('input', ()=>{ EV.pzDirty = true; evTextCount(); });
+  document.getElementById('pzList').addEventListener('input', e=>{ if(e.target.matches('input[data-pzn]')) EV.pzTyping = true; });
+  document.getElementById('pzList').addEventListener('focusout', ()=>{ setTimeout(()=>{ if(!document.activeElement.matches('#pzList input')){ EV.pzTyping = false; } }, 0); });
+  document.getElementById('pzList').addEventListener('keydown', e=>{ if(e.key==='Enter' && e.target.matches('input[data-pzn]')){ e.preventDefault(); const b = e.target.parentElement.querySelector('[data-act=pzSet]'); if(b) b.click(); } });
+  document.getElementById('pzCur').addEventListener('keydown', e=>{ if(e.key==='Enter' && e.target.id==='pzCurNum'){ e.preventDefault(); document.querySelector('[data-act=pzCurSet]').click(); } });
+  evGuestRows([]);
+}
+function evTextLines(){ return document.getElementById('pzText').value.split(/\r?\n/).map(x=>x.replace(/\t/g,' ').trim()).filter(Boolean); }
+function evTextCount(){ const n = evTextLines().length; document.getElementById('pzTextCount').textContent = `경품 ${n}개` + (n > 300 ? ' — 300개까지만 저장됩니다' : ''); }
+function evGuestRows(list){
+  const rows = list.slice(0, G_MAX); while(rows.length < G_MIN) rows.push({group:'', song:''});
+  EV.gRows = rows; evGuestDraw();
+}
+function evGuestCollect(){
+  return [...document.querySelectorAll('#gRows .g-row')].map(r=>({group:r.querySelector('[name=g]').value.trim(), song:r.querySelector('[name=s]').value.trim()}));
+}
+function evGuestDraw(){
+  const box = document.getElementById('gRows'); if(!box) return;
+  const st = adminView(), h = evHl(st), live = st.mode==='guests' && h && h.k==='guest' ? h.i : -1;
+  const saved = evGuests(st);
+  box.innerHTML = EV.gRows.map((g,i)=>`<div class="g-row${i===live ? ' live' : ''}" data-testid="guest-row-${i+1}"><span class="no">${i+1}</span>
+    <input name="g" value="${esc(g.group)}" placeholder="단체 이름 (예: 한글학교)" maxlength="60" data-testid="guest-group-${i+1}">
+    <input name="s" value="${esc(g.song)}" placeholder="곡 (예: 곡A)" maxlength="60" data-testid="guest-song-${i+1}">
+    <button type="button" class="btn ghost g-show" data-act="gShow" data-i="${i}" data-testid="act-guest-show-${i+1}" ${i < saved.length ? '' : 'disabled'}>${i===live ? '📺 나오는 중' : '📺 띄우기'}</button></div>`).join('');
+  document.getElementById('gCount').textContent = `${EV.gRows.length}줄`;
+}
+function evMsg(id, text, bad){ const el = document.getElementById(id); if(el){ el.textContent = text; el.className = 'j-msg' + (bad ? ' bad' : text ? ' ok' : ''); } }
+function evRender(st){
+  if(!document.getElementById('gRows')) return;
+  const neu = evNewServer(A.st);
+  document.getElementById('evOld').hidden = neu;
+  /* 초청공연 줄: 고치는 중이 아니면 서버 값으로 맞춘다 */
+  const G = evGuests(st);
+  const gsig = JSON.stringify(G) + '|' + st.mode + '|' + (st.highlightTeam||'');
+  if(gsig !== EV.gSig){ EV.gSig = gsig;
+    if(!EV.gDirty && !document.activeElement.matches('#gRows input')) evGuestRows(G); else evGuestDraw(); }
+  /* 경품 */
+  const P = evPrizes(st), T = evTickets(st);
+  if(!EV.pzDirty && document.activeElement.id!=='pzText'){ const txt = P.map(x=>x.name).join('\n'); const ta = document.getElementById('pzText'); if(ta.value !== txt){ ta.value = txt; evTextCount(); } }
+  const used = new Set(P.filter(x=>x.number).flatMap(x=>pzNums(x.number)));
+  const left = T.filter(t=>!used.has(t)).length;
+  document.getElementById('tkInfo').textContent = T.length ? `행운권 번호 ${T.length}개 저장됨 (${T[0]} ~ ${T[T.length-1]}) · 아직 안 뽑힌 번호 ${left}개 — 🎲 무작위 추첨에 씁니다` : '번호 범위를 저장하면 🎲 무작위 추첨을 쓸 수 있습니다. 실물 행운권을 뽑는다면 번호를 직접 입력하면 됩니다.';
+  const h = evHl(st), on = st.mode==='prizes';
+  const cur = on && h && h.k==='prize' ? h.i : -1;
+  const lsig = JSON.stringify(P) + '|' + cur + '|' + T.length;
+  if(lsig !== EV.listSig && !(EV.pzTyping && document.activeElement.matches('#pzList input'))){
+    EV.listSig = lsig;
+    const won = P.filter(x=>x.number).length;
+    document.getElementById('pzList').innerHTML = P.length ? `<div class="pz-lh">경품 ${P.length}개 · 발표 ${won}개 · 남은 경품 ${P.length-won}개</div>` + P.map((x,i)=>`
+      <div class="pz-item${x.number ? ' done' : ''}${i===cur ? ' live' : ''}" data-testid="prize-row-${i+1}">
+        <span class="no">${i+1}</span><span class="nm">${esc(x.name)}${x.number ? `<small data-testid="prize-row-number-${i+1}">당첨 ${esc(x.number)}</small>` : ''}</span>
+        <button type="button" class="btn ghost" data-act="pzShow" data-i="${i}" data-testid="act-prize-show-${i+1}">${i===cur ? '📺 나오는 중' : '📺 띄우기'}</button>
+        <span class="pz-in"><input data-pzn="${i}" inputmode="numeric" maxlength="40" placeholder="번호" value="${esc(x.number||'')}" data-testid="prize-num-${i+1}"><button type="button" class="btn ghost" data-act="pzSet" data-i="${i}" data-testid="act-prize-set-${i+1}">발표</button></span>
+        <button type="button" class="btn ghost" data-act="pzDraw" data-i="${i}" data-testid="act-prize-draw-${i+1}" title="안 뽑힌 번호 중 무작위" ${T.length ? '' : 'disabled'}>🎲</button>
+      </div>`).join('') : '<p class="muted">경품이 없습니다 — 아래 "✏️ 경품 목록 고치기"에서 적고 저장하세요</p>';
+    if(!P.length && !EV.pzEditAuto){ EV.pzEditAuto = true; document.getElementById('pzEditBox').hidden = false; }
+  }
+  /* 지금 스크린에 나오는 경품(크게) */
+  const csig = lsig + '|' + st.mode + '|' + (st.highlightTeam||'');
+  if(csig !== EV.curSig && document.activeElement.id!=='pzCurNum'){
+    EV.curSig = csig;
+    const box = document.getElementById('pzCur'), p = P[cur];
+    if(p) box.innerHTML = `<div class="pz-c-h">지금 스크린 · 경품 ${cur+1}번</div><div class="pz-c-n" data-testid="prize-current-name">${esc(p.name)}</div>
+      <div class="pz-c-s">${p.number ? `🎉 축하 화면 · 당첨 <b>${esc(p.number)}</b>` : '추첨 전 (긴장 화면)'}</div>
+      <div class="pz-c-in"><input id="pzCurNum" inputmode="numeric" maxlength="40" placeholder="당첨 번호 (여러 장이면 쉼표)" value="${esc(p.number||'')}" data-testid="prize-current-num">
+        <button type="button" class="btn" data-act="pzCurSet" data-testid="act-prize-announce">🎉 당첨 발표</button>
+        <button type="button" class="btn ghost" data-act="pzCurDraw" data-testid="act-prize-current-draw" ${T.length ? '' : 'disabled'}>🎲 무작위</button></div>`;
+    else box.innerHTML = `<div class="pz-c-h">${on ? (h && h.k==='board' ? `지금 스크린 · 당첨자 모아보기 ${h.i}쪽` : '지금 스크린 · 당첨자 모아보기') : '행운권 화면이 아직 스크린에 없습니다'}</div><div class="pz-c-s">아래 목록에서 경품의 '📺 띄우기'를 누르면 스크린에 "행운권 추첨 · 경품" 화면이 나옵니다</div>`;
+  }
+}
+function evNeedNew(){ if(evNewServer(A.st)) return false; toast('⚠️ 서버 업데이트가 필요합니다 (v17-guests-raffle) — 지금 서버는 초청공연·행운권을 저장하지 못합니다', true); return true; }
+async function evShow(btn, mode, hl, okMsg){
+  /* 강조를 먼저 바꾸고 화면을 넘긴다 — 엉뚱한 줄이 잠깐 비치지 않게 */
+  const done = btnBusy(btn);
+  let r = await call('highlight', {pin:A.pin, team:hl});
+  if(r.ok && !(A.st && A.st.mode===mode)) r = await call('setMode', {pin:A.pin, mode, open:false});
+  done(!!r.ok);
+  if(!r.ok){ toast('⚠️ 처리 실패: ' + errText(r) + ' — 다시 눌러 주세요', true); return r; }
+  A.expect = {until:Date.now()+15000, mode, closed:true, highlightTeam:hl};
+  if(okMsg) toast(okMsg);
+  adminRender(); setTimeout(adminPoll, 300);
+  return r;
+}
+async function evClick(t, act){
+  const st = A.st || {};
+  const vst = adminView(), h = evHl(vst);
+  if(act==='pzEdit'){ const e = document.getElementById('pzEditBox'); e.hidden = !e.hidden; return; }
+  if(act==='gAdd' || act==='gDel'){
+    const rows = evGuestCollect();
+    if(act==='gAdd'){ if(rows.length >= G_MAX){ toast(`초청공연은 ${G_MAX}줄까지입니다`, true); return; } rows.push({group:'', song:''}); }
+    else { if(rows.length <= 1){ return; } rows.pop(); }
+    EV.gDirty = true; EV.gRows = rows; evGuestDraw(); return;
+  }
+  if(act==='gSave'){
+    if(evNeedNew()) return;
+    const list = evGuestCollect().filter(g=>g.group || g.song);
+    const done = btnBusy(t);
+    const r = await call('setGuests', {pin:A.pin, guests:list});
+    const ok = r.ok && typeof r.count==='number';
+    done(ok);
+    if(!ok){ evMsg('gMsg', '⚠️ 저장하지 못했습니다: ' + (r.ok ? '서버 업데이트가 필요합니다(v17-guests-raffle)' : errText(r)) + ' — 입력한 내용은 그대로 있습니다', true); return; }
+    EV.gDirty = false; if(A.st) A.st.guests = r.guests || list; EV.gSig = ''; evGuestRows(evGuests(A.st));
+    evMsg('gMsg', `✅ 초청공연 ${r.count}줄을 저장했습니다`); toast('✅ 초청공연을 저장했습니다'); adminRender(); return;
+  }
+  if(act==='gShow' || act==='gNext' || act==='gPrev' || act==='gList'){
+    if(evNeedNew()) return;
+    if(EV.gDirty && act!=='gList'){ toast('먼저 "💾 초청공연 저장"을 눌러 주세요', true); return; }
+    const G = evGuests(st);
+    if(act==='gList') return evShow(t, 'guests', '', '✅ 스크린에 초청공연 전체 목록을 띄웠습니다');
+    if(!G.length){ toast('저장된 초청공연이 없습니다', true); return; }
+    const curI = vst.mode==='guests' && h && h.k==='guest' ? h.i : -1;
+    let i = act==='gShow' ? +t.dataset.i : act==='gNext' ? curI + 1 : curI - 1;
+    if(act==='gNext' && i >= G.length){ toast('마지막 무대입니다 — "📺 전체 목록 띄우기"나 다른 화면으로 넘어가세요', true); return; }
+    if(act==='gPrev' && i < 0){ toast('첫 무대입니다', true); return; }
+    return evShow(t, 'guests', 'guest:' + i, `✅ 스크린: 초청공연 ${i+1}번 — ${guestLine(G[i])}`);
+  }
+  const P = evPrizes(st);
+  if(act==='pzSave'){
+    if(evNeedNew()) return;
+    const names = evTextLines().slice(0, 300);
+    /* 이미 발표한 번호는 같은 줄(없으면 같은 이름)에 그대로 남긴다 */
+    const pool = P.map((x,i)=>Object.assign({i, used:false}, x));
+    const out = names.map((nm, i)=>{
+      let m = pool[i] && !pool[i].used && pool[i].name===nm ? pool[i] : pool.find(x=>!x.used && x.name===nm && x.number);
+      if(m) m.used = true;
+      return {name:nm, number:m ? m.number : null};
+    });
+    const lost = pool.filter(x=>!x.used && x.number);
+    if(lost.length && !confirm(`이미 발표한 경품 ${lost.length}개가 목록에서 빠집니다 (${lost.slice(0,3).map(x=>x.name+' '+x.number).join(', ')}${lost.length>3?' …':''}). 그래도 저장할까요?`)) return;
+    const done = btnBusy(t);
+    const r = await call('setPrizes', {pin:A.pin, prizes:out});
+    const ok = r.ok && typeof r.count==='number';
+    done(ok);
+    if(!ok){ evMsg('pzMsg', '⚠️ 저장하지 못했습니다: ' + (r.ok ? '서버 업데이트가 필요합니다(v17-guests-raffle)' : errText(r)), true); return; }
+    EV.pzDirty = false; if(A.st) A.st.prizes = r.prizes || out; EV.listSig = '';
+    evMsg('pzMsg', `✅ 경품 ${r.count}개를 저장했습니다`); toast('✅ 경품 목록을 저장했습니다'); adminRender(); return;
+  }
+  if(act==='pzTickets'){
+    if(evNeedNew()) return;
+    const a = parseInt(document.getElementById('tkFrom').value, 10), b = parseInt(document.getElementById('tkTo').value, 10);
+    if(!(a >= 0) || !(b >= a)){ toast('번호 범위를 확인해 주세요 (예: 1 ~ 300)', true); return; }
+    if(b - a + 1 > 3000){ toast('번호는 3,000개까지입니다', true); return; }
+    const list = []; for(let n=a; n<=b; n++) list.push(String(n));
+    const done = btnBusy(t);
+    const r = await call('setTickets', {pin:A.pin, tickets:list});
+    const ok = r.ok && typeof r.count==='number'; done(ok);
+    if(!ok){ evMsg('pzMsg', '⚠️ 번호를 저장하지 못했습니다: ' + (r.ok ? '서버 업데이트가 필요합니다' : errText(r)), true); return; }
+    if(A.st) A.st.tickets = list; EV.listSig = ''; evMsg('pzMsg', `✅ 행운권 번호 ${a} ~ ${b} (${r.count}개)를 저장했습니다`); adminRender(); return;
+  }
+  const curI = vst.mode==='prizes' && h && h.k==='prize' ? h.i : -1;
+  if(act==='pzShow'){ if(evNeedNew()) return; const i = +t.dataset.i; return evShow(t, 'prizes', 'prize:' + i, `✅ 스크린: 행운권 추첨 — ${P[i] ? P[i].name : ''}`); }
+  if(act==='pzNext'){
+    if(evNeedNew()) return;
+    if(!P.length){ toast('경품이 없습니다', true); return; }
+    let i = -1; for(let k=curI+1; k<P.length; k++) if(!P[k].number){ i = k; break; }
+    if(i < 0) for(let k=0; k<P.length; k++) if(!P[k].number){ i = k; break; }
+    if(i < 0){ toast('모든 경품을 발표했습니다 — "📋 당첨자 모아보기"를 띄워 보세요', true); return; }
+    return evShow(t, 'prizes', 'prize:' + i, `✅ 스크린: 다음 경품 ${i+1}번 — ${P[i].name}`);
+  }
+  if(act==='pzBoard') return evNeedNew() ? null : evShow(t, 'prizes', 'board:1', '✅ 스크린에 당첨자 모아보기를 띄웠습니다');
+  if(act==='pzPagePrev' || act==='pzPageNext'){
+    if(evNeedNew()) return;
+    const pages = pzPages(P.length);
+    const now = vst.mode==='prizes' && h && h.k==='board' ? h.i : 0;
+    let pg = now ? now + (act==='pzPageNext' ? 1 : -1) : 1;
+    if(pg > pages) pg = 1; if(pg < 1) pg = pages;
+    return evShow(t, 'prizes', 'board:' + pg, `✅ 당첨자 모아보기 ${pg} / ${pages} 페이지`);
+  }
+  if(act==='pzSet' || act==='pzCurSet' || act==='pzClear'){
+    if(evNeedNew()) return;
+    const i = act==='pzCurSet' ? curI : +t.dataset.i;
+    if(!(i >= 0) || !P[i]) return;
+    const inp = act==='pzCurSet' ? document.getElementById('pzCurNum') : document.querySelector(`input[data-pzn="${i}"]`);
+    const num = (inp ? inp.value : '').replace(/[，、]/g, ',').replace(/\s*,\s*/g, ', ').trim();
+    if(num.length > 20){ toast('⚠️ 번호 칸은 20자까지입니다 — 당첨자가 여러 명인 경품은 목록에 같은 경품을 여러 줄로 적어 한 줄에 한 번호씩 발표해 주세요', true); return; }
+    if(num){
+      const T = evTickets(st), mine = pzNums(num);
+      const dup = mine.filter(n=>P.some((x,k)=>k!==i && pzNums(x.number).includes(n)));
+      if(dup.length && !confirm(`${dup.join(', ')}번은 이미 다른 경품에 당첨된 번호입니다. 그래도 발표할까요?`)) return;
+      const out = T.length ? mine.filter(n=>!T.includes(n)) : [];
+      if(out.length && !confirm(`${out.join(', ')}번은 저장한 행운권 번호 범위에 없습니다. 그래도 발표할까요?`)) return;
+    } else if(P[i].number && !confirm(`${P[i].name} 의 당첨 번호(${P[i].number})를 지울까요?`)) return;
+    EV.pzTyping = false;
+    const done = btnBusy(t);
+    let r = await call('setPrizeWinner', {pin:A.pin, index:i, number:num});
+    const ok = r.ok && Array.isArray(r.prizes); done(ok);
+    if(!ok){ toast('⚠️ 발표하지 못했습니다: ' + (r.ok ? '서버 업데이트가 필요합니다' : errText(r)), true); return; }
+    if(A.st) A.st.prizes = r.prizes; EV.listSig = ''; EV.curSig = '';
+    if(!num){ toast(`✅ ${P[i].name} 의 당첨 번호를 지웠습니다`); adminRender(); return; }
+    /* 번호를 넣으면 스크린이 그 경품의 축하 화면으로 */
+    return evShow(null, 'prizes', 'prize:' + i, `🎉 발표: ${P[i].name} — ${num}번`);
+  }
+  if(act==='pzDraw' || act==='pzCurDraw'){
+    if(evNeedNew()) return;
+    const i = act==='pzCurDraw' ? curI : +t.dataset.i;
+    if(!(i >= 0) || !P[i]) return;
+    if(P[i].number && !confirm(`${P[i].name} 은 이미 ${P[i].number}번이 당첨됐습니다. 다시 뽑을까요?`)) return;
+    const done = btnBusy(t);
+    const r = await call('drawPrize', {pin:A.pin, index:i});
+    done(!!r.ok);
+    if(!r.ok){ toast(r.error==='no tickets' ? '⚠️ 뽑을 번호가 남아 있지 않습니다 — 번호 범위를 늘리거나 번호를 직접 입력해 주세요' : '⚠️ 추첨 실패: ' + errText(r), true); return; }
+    if(A.st && Array.isArray(r.prizes)) A.st.prizes = r.prizes; EV.listSig = ''; EV.curSig = '';
+    return evShow(null, 'prizes', 'prize:' + i, `🎲 ${P[i].name} — ${r.number}번 당첨!`);
+  }
 }
 
 /* ---------- 새 버전 자동 적용 ----------
