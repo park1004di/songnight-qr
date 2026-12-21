@@ -198,7 +198,13 @@ with sync_playwright() as p:
         errs.append('당첨 발표: %s' % e); print('FAIL 당첨 발표 — %s' % e)
     # 모아보기 + 쪽 넘김
     try:
-        adm.click('[data-testid=act-prize-board]'); adm.wait_for_timeout(2000)
+        adm.click('[data-testid=act-prize-board]')
+        # 스크린 폴링(2초)이 반영될 때까지 기다린다
+        for sc in screens:
+            try:
+                sc.wait_for_function("()=>document.querySelectorAll('[data-testid=screen-board-row]').length>0", timeout=12000)
+            except Exception:
+                pass
         chk(kinds(screens, 'prizes'), '모아보기: 화면 3대 모두 행운권 화면')
         chk(all(s.locator('[data-testid=screen-board-row]').count() > 0 for s in screens), '모아보기: 당첨 목록 행 표시')
         t = texts(screens)[0]
