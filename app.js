@@ -2039,6 +2039,7 @@ function evRender(st){
         <button type="button" class="btn ghost" data-act="pzShow" data-i="${i}" data-testid="act-prize-show-${i+1}">${i===cur ? '📺 나오는 중' : '📺 띄우기'}</button>
         <span class="pz-in"><input data-pzn="${i}" inputmode="numeric" maxlength="40" placeholder="번호" value="${esc(x.number||'')}" data-testid="prize-num-${i+1}"><button type="button" class="btn ghost" data-act="pzSet" data-i="${i}" data-testid="act-prize-set-${i+1}">발표</button></span>
         <button type="button" class="btn ghost" data-act="pzDraw" data-i="${i}" data-testid="act-prize-draw-${i+1}" title="안 뽑힌 번호 중 무작위" ${T.length ? '' : 'disabled'}>🎲</button>
+        ${x.number ? `<button type="button" class="btn ghost pz-cancel" data-act="pzClear" data-i="${i}" data-testid="act-prize-clear-${i+1}" title="당첨 번호를 지우고 다시 추첨">↩️ 취소</button>` : ''}
       </div>`).join('') : '<p class="muted">경품이 없습니다 — 아래 "✏️ 경품 목록 고치기"에서 적고 저장하세요</p>';
     if(!P.length && !EV.pzEditAuto){ EV.pzEditAuto = true; document.getElementById('pzEditBox').hidden = false; }
   }
@@ -2051,7 +2052,8 @@ function evRender(st){
       <div class="pz-c-s">${p.number ? `🎉 축하 화면 · 당첨 <b>${esc(p.number)}</b>` : '추첨 전 (긴장 화면)'}</div>
       <div class="pz-c-in"><input id="pzCurNum" inputmode="numeric" maxlength="40" placeholder="당첨 번호 (여러 장이면 쉼표)" value="${esc(p.number||'')}" data-testid="prize-current-num">
         <button type="button" class="btn" data-act="pzCurSet" data-testid="act-prize-announce">🎉 당첨 발표</button>
-        <button type="button" class="btn ghost" data-act="pzCurDraw" data-testid="act-prize-current-draw" ${T.length ? '' : 'disabled'}>🎲 무작위</button></div>`;
+        <button type="button" class="btn ghost" data-act="pzCurDraw" data-testid="act-prize-current-draw" ${T.length ? '' : 'disabled'}>🎲 무작위</button>
+        ${p.number ? `<button type="button" class="btn ghost pz-cancel" data-act="pzClear" data-i="${cur}" data-testid="act-prize-current-clear">↩️ 당첨 취소</button>` : ''}</div>`;
     else box.innerHTML = `<div class="pz-c-h">${on ? (h && h.k==='board' ? `지금 스크린 · 당첨자 모아보기 ${h.i}쪽` : '지금 스크린 · 당첨자 모아보기') : '행운권 화면이 아직 스크린에 없습니다'}</div><div class="pz-c-s">아래 목록에서 경품의 '📺 띄우기'를 누르면 스크린에 "행운권 추첨 · 경품" 화면이 나옵니다</div>`;
   }
 }
@@ -2158,7 +2160,7 @@ async function evClick(t, act){
     const i = act==='pzCurSet' ? curI : +t.dataset.i;
     if(!(i >= 0) || !P[i]) return;
     const inp = act==='pzCurSet' ? document.getElementById('pzCurNum') : document.querySelector(`input[data-pzn="${i}"]`);
-    const num = (inp ? inp.value : '').replace(/[，、]/g, ',').replace(/\s*,\s*/g, ', ').trim();
+    const num = act==='pzClear' ? '' : (inp ? inp.value : '').replace(/[，、]/g, ',').replace(/\s*,\s*/g, ', ').trim();
     if(num.length > 20){ toast('⚠️ 번호 칸은 20자까지입니다 — 당첨자가 여러 명인 경품은 목록에 같은 경품을 여러 줄로 적어 한 줄에 한 번호씩 발표해 주세요', true); return; }
     if(num){
       const T = evTickets(st), mine = pzNums(num);
@@ -2166,14 +2168,19 @@ async function evClick(t, act){
       if(dup.length && !confirm(`${dup.join(', ')}번은 이미 다른 경품에 당첨된 번호입니다. 그래도 발표할까요?`)) return;
       const out = T.length ? mine.filter(n=>!T.includes(n)) : [];
       if(out.length && !confirm(`${out.join(', ')}번은 저장한 행운권 번호 범위에 없습니다. 그래도 발표할까요?`)) return;
-    } else if(P[i].number && !confirm(`${P[i].name} 의 당첨 번호(${P[i].number})를 지울까요?`)) return;
+    } else if(!P[i].number){ toast('취소할 당첨 번호가 없습니다'); return; }
+    else if(!confirm(`${P[i].name} 의 당첨 번호(${P[i].number}번)를 취소할까요?\n취소하면 이 경품은 다시 추첨 전 화면으로 돌아갑니다.`)) return;
     EV.pzTyping = false;
     const done = btnBusy(t);
     let r = await call('setPrizeWinner', {pin:A.pin, index:i, number:num});
     const ok = r.ok && Array.isArray(r.prizes); done(ok);
     if(!ok){ toast('⚠️ 발표하지 못했습니다: ' + (r.ok ? '서버 업데이트가 필요합니다' : errText(r)), true); return; }
     if(A.st) A.st.prizes = r.prizes; EV.listSig = ''; EV.curSig = '';
-    if(!num){ toast(`✅ ${P[i].name} 의 당첨 번호를 지웠습니다`); adminRender(); return; }
+    if(!num){
+      /* 취소: 스크린을 그 경품의 추첨 전 화면으로 되돌려 바로 다시 뽑을 수 있게 */
+      const inp2 = document.querySelector(`input[data-pzn="${i}"]`); if(inp2) inp2.value = '';
+      return evShow(null, 'prizes', 'prize:' + i, `↩️ ${P[i].name} 당첨 취소 — 스크린이 다시 추첨 화면으로 돌아갔습니다`);
+    }
     /* 번호를 넣으면 스크린이 그 경품의 축하 화면으로 */
     return evShow(null, 'prizes', 'prize:' + i, `🎉 발표: ${P[i].name} — ${num}번`);
   }

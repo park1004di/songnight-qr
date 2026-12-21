@@ -649,7 +649,7 @@ body.screen:has(.s-frame.credits)::before{display:none}
 .pz-pg .btn{font-size:15px}
 .pz-lh{font-size:14px;color:var(--gold2);font-weight:700;margin:8px 0 4px}
 .pz-list{display:flex;flex-direction:column;gap:4px;max-height:560px;overflow:auto;padding-right:2px}
-.pz-item{display:grid;grid-template-columns:32px 1fr auto auto auto;gap:6px;align-items:center;padding:6px;border-radius:8px;background:rgba(255,255,255,.05)}
+.pz-item{display:grid;grid-template-columns:32px 1fr auto auto auto auto;gap:6px;align-items:center;padding:6px;border-radius:8px;background:rgba(255,255,255,.05)}
 .pz-item .no{color:var(--gold2);font-weight:900;text-align:center}
 .pz-item .nm{font-weight:700;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .pz-item .nm small{display:block;font-size:13px;color:#9be29b;font-weight:800}
@@ -787,3 +787,8 @@ body.screen:has(.s-frame.credits)::before{display:none}
 .ev-pzname,.ev-gname,.ev-gsong{word-break:keep-all;overflow-wrap:anywhere}
 .ev-pzname.long{font-size:8.4vh}.ev-pzname.win.long{font-size:6.4vh}
 .ev-gname.long{font-size:10vh}
+
+/* 당첨 취소 버튼: 발표 끝난 줄이 흐려져도 취소는 또렷하게 */
+.pz-item.done .pz-cancel,.pz-item.done .pz-cancel:hover{opacity:1}
+.pz-item.done{opacity:1}.pz-item.done .no,.pz-item.done .nm{opacity:.55}
+.btn.pz-cancel{border-color:#e88;color:#ffb4b4}
