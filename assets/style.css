@@ -398,7 +398,7 @@ body.admin .qe-btns .btn{margin:0;max-width:none}
 .jp-h{font-size:13px;color:var(--gold2);margin-bottom:4px}
 .j-preview table{width:100%;border-collapse:collapse;font-size:13px}
 .j-preview th,.j-preview td{padding:5px 4px;border-bottom:1px solid rgba(212,175,94,.3);text-align:center;white-space:nowrap}
-.j-preview td:nth-child(2){text-align:left;white-space:normal}
+.j-preview td:nth-child(2){text-align:left;white-space:normal;min-width:120px;word-break:keep-all}
 .j-preview tr.top td{color:var(--gold2);font-weight:800}
 .j-flow{display:grid;grid-template-columns:1fr 1fr;gap:8px}.j-flow .btn{margin-top:0}
 
@@ -498,9 +498,11 @@ body.admin .qe-btns .btn{margin:0;max-width:none}
 .sc-b.on{background:var(--gold);color:var(--navy);border-color:var(--gold2);box-shadow:0 0 0 2px rgba(232,200,119,.45)}
 .sc-b:disabled{opacity:.6}
 @media (min-width:520px){ .sc-row{grid-template-columns:repeat(10,1fr)} .sc-b{font-size:18px;min-height:44px} }
-.sc-bar{position:sticky;bottom:0;z-index:5;margin:10px -6px 0;padding:8px 6px 6px;
-  background:linear-gradient(180deg,rgba(16,28,58,0),rgba(16,28,58,.96) 30%)}
+.sc-bar{position:sticky;bottom:0;z-index:5;margin:10px -6px 0;padding:18px 6px 8px;
+  background:linear-gradient(180deg,rgba(16,28,58,0) 0,#101c3a 14px)}
 .sc-bar .btn{margin-top:6px}
+/* 꺼진 '점수 보내기' 는 반투명이 아니라 불투명한 흐린 색 — 뒤 팀 카드 글자가 비치지 않게 */
+.sc-bar .btn:disabled{opacity:1;background:#5b5540;color:rgba(26,19,48,.75);box-shadow:none}
 .sc-prog{display:block;font-size:14px;font-weight:700;color:var(--cream)}
 .sc-prog.ok{color:#9be29b}
 .sc-confirm{margin-top:10px;padding:12px;border:2px solid var(--gold);border-radius:12px;background:rgba(16,28,58,.9);text-align:left}
