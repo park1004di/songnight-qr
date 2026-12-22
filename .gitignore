@@ -14,3 +14,7 @@ docs/table-passwords.txt
 
 # 평문 테이블 비밀번호 (커밋 금지)
 tools/table-pws.json
+
+# 파이썬 캐시
+__pycache__/
+*.pyc

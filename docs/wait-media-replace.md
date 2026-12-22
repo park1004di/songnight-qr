@@ -67,3 +67,11 @@ node tests/static-etag-server.mjs . 8913   # GitHub Pages 흉내(ETag·HEAD 지�
 ```
 
 검증 스크립트: `python3 tests/ui_wait_poster_test.py` (포스터 배경·가운데 문구·일시/장소 없음·움직임)
+
+## 준비영상(transit) 화면 배경 영상 — 2026-12-22
+
+`assets/transit-video.mp4` 는 **이미 들어 있다**(20초·1920x1080·2.9MB·끊김 없이 반복).
+- 배경: `assets/wait-poster.jpg` (대기화면과 같은 남색·금빛 밤 산수)
+- 효과: 아주 느린 왕복 줌 + 위로 떠오르는 금빛 입자 + 지평선에서 올라오는 따뜻한 빛
+- 화면 가운데에는 "준비중입니다 / 잠시만 기다려주십시오" 가 얹힌다(영상 위 오버레이)
+- 다시 만들고 싶으면: `python3 tools/make-transit-video.py`

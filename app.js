@@ -1454,6 +1454,7 @@ function screenBuild(kind, st){
     media = true;
     inner = `<div class="s-transit">
       <video id="sVideo" src="assets/transit-video.mp4" autoplay muted loop playsinline></video>
+      <div class="s-tkick">한인회 송년의 밤</div>
       <div class="s-tmsg" id="sTmsg" data-testid="screen-transit-msg"><b>준비중입니다</b><span>잠시만 기다려주십시오</span></div>
       <div class="s-wait" id="sWait">${waitMediaHtml(false)}</div></div>`;
   } else {

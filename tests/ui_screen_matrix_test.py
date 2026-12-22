@@ -158,6 +158,17 @@ with sync_playwright() as p:
     ctr = [s.evaluate("()=>{const e=document.querySelector('[data-testid=screen-transit-msg]');if(!e)return null;const r=e.getBoundingClientRect();return {dx:Math.abs((r.left+r.right)/2-innerWidth/2),dy:Math.abs((r.top+r.bottom)/2-innerHeight/2)};}") for s in screens]
     chk(all(c and c['dx'] < 1920*0.12 and c['dy'] < 1080*0.12 for c in ctr),
         '준비영상: 문구가 화면 중앙', ctr)
+    chk(all('한인회 송년의 밤' in s.inner_text('[data-testid=screen-root]') for s in screens),
+        '준비영상: 행사 제목 표시')
+    # 배경 영상(assets/transit-video.mp4)이 실제로 재생되는지
+    for s in screens:
+        try:
+            s.wait_for_function("()=>{const v=document.getElementById('sVideo');return !!v && v.videoWidth>0 && !v.paused;}", timeout=15000)
+        except Exception:
+            pass
+    vid = [s.evaluate("()=>{const v=document.getElementById('sVideo');return v?{w:v.videoWidth,rs:v.readyState,paused:v.paused}:null}") for s in screens]
+    chk(all(v and v['w'] > 0 and not v['paused'] for v in vid),
+        '준비영상: 배경 영상 재생', vid)
     # ⑭ 대기 복귀
     api('setMode', pin=PIN, mode='idle', open='false'); adm.wait_for_timeout(1800)
     check_mode('대기 복귀', 'idle', '한인회 송년의 밤')
