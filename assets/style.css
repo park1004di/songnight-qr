@@ -806,3 +806,8 @@ body.screen:has(.s-frame.credits)::before{display:none}
 .pz-item.done .pz-cancel,.pz-item.done .pz-cancel:hover{opacity:1}
 .pz-item.done{opacity:1}.pz-item.done .no,.pz-item.done .nm{opacity:.55}
 .btn.pz-cancel{border-color:#e88;color:#ffb4b4}
+
+/* 오늘 쓰는 테이블 수 */
+.tc-row{display:flex;gap:8px;align-items:center}.tc-row input{width:90px;font:inherit;font-size:18px;padding:8px;border-radius:8px;border:1px solid var(--gold);background:rgba(255,255,255,.08);color:#fff;text-align:center}.tc-row .btn{width:auto;margin:0}
+.tc-row{flex-wrap:wrap}.tc-row label{display:flex;align-items:center;gap:4px;font-size:15px}
+.a-joined{margin:0 0 4px;font-size:15px}.a-joined b{color:var(--gold2)}.a-joined-list{font-size:13px;opacity:.8;word-break:keep-all}

@@ -1,8 +1,8 @@
 # Apps Script 백엔드 버전 안내 + 배포 절차
 
 > 2026 송년회 QR 시스템 · 2026-12-11 기준
-> **배포본: `docs/apps-script-backend.js` (파일 딱 하나 — 표기 `v17-guests-raffle`)** — `?action=version` 이 `v17-guests-raffle` 이면 반영 완료
-> v17-guests-raffle = v15-score + **결과 공개 개편** + **후원자 영상(엔딩 크레딧)** + **초청 공연 · 행운권 추첨**
+> **배포본: `docs/apps-script-backend.js` (파일 딱 하나 — 표기 `v18-tables`)** — `?action=version` 이 `v17-guests-raffle` 이면 반영 완료
+> v18-tables = v15-score + **결과 공개 개편** + **후원자 영상(엔딩 크레딧)** + **초청 공연 · 행운권 추첨**
 > 　· ★ 초청 공연: `setGuests` (PIN) `{guests:[{group:"한글학교", song:"곡A"}]}` → getState 응답에 `guests:[{group,song}]` (항상 포함). 화면 표기는 `한글학교 - 곡A`.
 > 　· ★ 행운권 추첨: `setPrizes` (PIN) `{prizes:[{name:"경품명", number:null}]}` · `setTickets` (PIN) `{tickets:[1,2,3,...]}` → getState 응답에 `prizes`·`tickets`.
 > 　  `drawPrize` (PIN) `{index}` → 아직 안 쓰인 번호 중 무작위 1개(중복 없음) · `setPrizeWinner` (PIN) `{index, number}` → 번호 직접 입력(빈 값이면 해제).
@@ -60,7 +60,7 @@
 2. https://script.google.com → 기존 "2026 송년회 QR" 스크립트 열기.
 3. 편집기 기존 코드 **전부 지우고** 복사한 코드 붙여넣기 → 저장(Ctrl+S).
 4. 배포관리 → 새 버전 → 연필 → 버전 "새 버전" → 배포. (배포 대상·URL은 그대로)
-5. 아래 주소로 확인 → `{"ok":true,"version":"v17-guests-raffle",...}` 이면 끝.
+5. 아래 주소로 확인 → `{"ok":true,"version":"v18-tables",...}` 이면 끝.
    https://script.google.com/macros/s/AKfycbwx_appi5DMa-pJ_s-Zu-lSpWpxsOiYxPaXG1qOsUqRrWn3mr0lAe2098vgJ67CDavHjg/exec?action=version
 
 붙여넣어도 **팀명·노래곡·출제 중 문제·빠른 정답 순위·테이블 비밀번호는 유지**됩니다.

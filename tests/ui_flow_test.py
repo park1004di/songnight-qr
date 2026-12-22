@@ -69,9 +69,14 @@ def run(rnd, shots):
     # 득표수 비공개 + 미투표 테이블 표시
     chk(scr.locator('.s-team .vt, .s-team .bar').count()==0,'투표 중 스크린에 득표수·막대 없음')
     chk(adm.locator('.t-card .vt:visible').count()==0,'투표 중 관리자 팀 카드에 득표수 없음')
-    chk(wait_text(adm,'[data-testid=vote-missing-count]','37곳',5000),'관리자 미투표 37곳')
-    miss=adm.eval_on_selector_all('[data-testid=vote-missing] .miss-t','els=>els.map(e=>+e.textContent)')
-    chk(miss[:3]==[4,5,6] and 1 not in miss and 3 not in miss and len(miss)==37,f'미투표 목록에서 투표한 1~3번 제외 ({miss[:5]}…)')
+    # 서버 v18: QR 로 입장한 테이블(1~3번)만 기준 → 셋 다 투표했으면 미투표 없음. 옛 서버면 1~40번 기준(37곳)
+    if adm.locator('[data-testid=joined-list]').count() and 'v18' not in adm.inner_text('[data-testid=joined-list]'):
+        chk(wait_text(adm,'[data-testid=vote-missing]','모든 테이블이 투표',5000) and adm.inner_text('[data-testid=vote-table-count]')=='3','관리자: 입장 3곳 모두 투표(3 / 3)')
+        chk(adm.locator('[data-testid=vote-missing] .miss-t').count()==0,'미투표 목록 비어 있음')
+    else:
+        chk(wait_text(adm,'[data-testid=vote-missing-count]','37곳',5000),'관리자 미투표 37곳')
+        miss=adm.eval_on_selector_all('[data-testid=vote-missing] .miss-t','els=>els.map(e=>+e.textContent)')
+        chk(miss[:3]==[4,5,6] and 1 not in miss and 3 not in miss and len(miss)==37,f'미투표 목록에서 투표한 1~3번 제외 ({miss[:5]}…)')
     chk(scr.locator('[data-kind=vote] .vt, [data-kind=vote] .bar, [data-kind=vote] button').count()==0 and '투표 완료' not in scr.inner_text('[data-testid=screen-root]'),'스크린 투표화면은 팀·곡 목록만(득표·선택·완료 수 없음)')
     chk(wait_text(scr,'#sVStatTxt','투표중',3000),'스크린 투표중 표시')
     # 중복 투표 (서버 직접)

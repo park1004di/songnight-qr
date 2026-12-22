@@ -162,14 +162,20 @@ function tableGate(tableNo, msg){
 async function attendee(tableNo){
   if(!(tableNo>=1 && tableNo<=40)){ card('<p class="lead">테이블 번호가 올바르지 않습니다.<br>QR코드를 다시 스캔해 주세요.</p>'); return; }
   const urlPw = qs.get('pw');
+  let pinged = false;
   if(urlPw && /^\d{4}$/.test(urlPw) && !tablePw(tableNo)){
+    pinged = true;
     // QR에 들어 있는 비밀번호도 서버에서 한 번 확인한다(틀린 QR이면 입력 화면으로).
     const r = await call('tableLogin', {table:tableNo, pw:urlPw});
     if(r.ok) localStorage.setItem(PW_KEY(tableNo), urlPw);
     else if(r.error!=='network' && r.error!=='timeout' && r.error!=='unavailable'){ tableGate(tableNo, 'QR의 비밀번호가 맞지 않습니다. 직접 입력해 주세요'); return; }
     else localStorage.setItem(PW_KEY(tableNo), urlPw);
   }
-  if(tablePw(tableNo)){ startGuest(tableNo); return; }
+  if(tablePw(tableNo)){
+    /* 이미 들어와 있던 폰도 화면을 열 때마다 한 번 '입장' 을 알린다 → 관리자의 '입장한 테이블' 에 잡힌다(서버 v18) */
+    if(!pinged) setTimeout(()=>call('tableLogin', {table:tableNo, pw:tablePw(tableNo)}), Math.random()*3000);
+    startGuest(tableNo); return;
+  }
   tableGate(tableNo);
 }
 
@@ -464,7 +470,8 @@ function adminMain(pin){
         <p class="pane-help">팀 카드를 누르면 스크린에 그 팀이 크게 강조됩니다. 득표와는 관계없습니다.</p>
         <div class="team-grid" id="teamGrid" data-testid="team-grid"></div>
         <div class="a-voted" data-testid="vote-status">
-          <p class="a-count">투표한 테이블: <b id="aVoteCount" data-testid="vote-count">0</b> / 40</p>
+          <p class="a-joined" data-testid="joined-status">📱 QR로 입장한 테이블: <b id="aJoinedN" data-testid="joined-count">0</b>곳 <span id="aJoinedList" class="a-joined-list" data-testid="joined-list"></span></p>
+          <p class="a-count">투표한 테이블: <b id="aVoteCount" data-testid="vote-count">0</b> / <span id="aTableCount" data-testid="vote-table-count">40</span></p>
           <p class="a-miss-h">아직 투표하지 않은 테이블 <span id="aMissN" data-testid="vote-missing-count"></span></p>
           <div class="a-miss" id="aMiss" data-testid="vote-missing"></div>
           <p class="pane-help" id="aVoteHelp">득표수는 투표 중에는 보이지 않고, 최종 결과 화면을 띄울 때 스크린에 공개됩니다.</p>
@@ -564,6 +571,17 @@ function adminMain(pin){
           <button class="btn ghost" data-act="creditsLoop" data-testid="act-credits-loop-2">🎬 후원자 영상 (반복)</button>
           <button class="btn ghost" data-act="creditsOnce" data-testid="act-credits-once-2">🎬 마무리 화면</button>
           <button class="btn ghost" data-act="hlClear" data-testid="act-hl-clear">강조 해제</button>
+        </div>
+        <div class="tool">
+          <b>오늘 쓰는 테이블 (투표 현황 기준)</b>
+          <div class="tc-row">
+            <label><input type="radio" name="tbasis" value="joined" data-testid="table-basis-joined"> QR로 입장한 테이블만</label>
+            <label><input type="radio" name="tbasis" value="count" data-testid="table-basis-count"> 1번부터</label>
+            <input type="number" id="tableCountIn" min="1" max="40" inputmode="numeric" data-testid="table-count-input">번까지
+            <button class="btn ghost" data-act="saveTableCount" data-testid="act-save-table-count">저장</button></div>
+          <p class="muted" id="tableBasisInfo" data-testid="table-basis-info"></p>
+          <p class="muted">'QR로 입장한 테이블만'(기본)은 폰으로 QR을 연 테이블만 세어서 "투표한 테이블 n / 입장한 수"와 '아직 투표하지 않은 테이블'을 보여 줍니다. 비어 있는 테이블은 목록에 나오지 않습니다. 직접 정하려면 '1번부터 ○번까지'를 고르고 저장하세요. QR은 40개 그대로 씁니다. 이 설정은 이 기기에 저장됩니다.</p>
+          <button class="btn ghost" data-act="clearJoined" data-testid="act-clear-joined">QR 입장 기록 지우기 (행사 시작 전 시험 기록 정리)</button>
         </div>
         <div class="tool">
           <b>테이블 비밀번호 (QR 인쇄용)</b>
@@ -743,6 +761,23 @@ async function adminClick(e){
     const songs = rows.map(r=>r.querySelector('[name=s]').value.trim().replace(/\|/g,'/'));
     if(names.some(n=>!n)){ toast('팀 이름을 모두 채워 주세요', true); return; }
     return adminDo(t, 'setTeams', {teams:names.join('|'), songs:songs.join('|')}, null, '✅ 팀 정보를 저장했습니다');
+  }
+  if(act==='saveTableCount'){
+    const basis = (document.querySelector('input[name=tbasis]:checked')||{}).value || 'joined';
+    const n = parseInt(document.getElementById('tableCountIn').value, 10);
+    if(basis==='count' && !(n>=1 && n<=TABLE_MAX)){ toast(`테이블 번호는 1~${TABLE_MAX} 사이로 적어 주세요`, true); return; }
+    localStorage.setItem('sn_table_basis', basis);
+    if(n>=1 && n<=TABLE_MAX) localStorage.setItem('sn_table_count', String(n));
+    const box = document.getElementById('aMiss'); if(box) box.dataset.key = '';
+    if(A.st) adminMissing(A.st);
+    toast(basis==='joined' ? '✅ 투표 현황을 QR로 입장한 테이블 기준으로 봅니다' : `✅ 투표 현황을 1~${n}번 테이블 기준으로 봅니다`); return;
+  }
+  if(act==='clearJoined'){
+    if(!confirm('QR 입장 기록을 모두 지울까요? 폰이 다시 화면을 열거나 투표·답을 내면 다시 기록됩니다.')) return;
+    const done = btnBusy(t); const r = await call('clearJoined', {pin:A.pin}); done(!!r.ok);
+    if(!r.ok){ toast('⚠️ 지우지 못했습니다: ' + (r.error==='auth' ? 'PIN 확인' : '서버 업데이트(v18-tables)가 필요합니다'), true); return; }
+    if(A.st) A.st.joinedTables = []; const box = document.getElementById('aMiss'); if(box) box.dataset.key = ''; if(A.st) adminMissing(A.st);
+    toast('✅ QR 입장 기록을 지웠습니다'); return;
   }
   if(act==='showPws'){
     const done = btnBusy(t);
@@ -1238,14 +1273,40 @@ async function qeClick(b){
    2초마다 상태를 받아, 화면 종류가 바뀔 때만 뼈대를 새로 만들고 나머지는 숫자·글자만 바꾼다. */
 const SCREEN_POLL_MS = 2000;
 const S = { kind:'', key:'', busy:false, lastOk:0, pzPage:1, pzTimer:0, pzPrev:null, pzPrevNames:[], pzPrevHl:'', pzHlSeen:'', pzSt:null, pzKeys:false };
-const TABLE_COUNT = 40;
+/* 오늘 쓰는 테이블 수: 관리자 '⚙ 준비 도구'에서 정한다(1~40, 기본 40). 이 관리자 기기에 저장.
+   투표 현황(n / 테이블 수)과 '아직 투표하지 않은 테이블' 목록만 이 값을 따른다.
+   QR·비밀번호 40개는 그대로라, 줄인 뒤 남는 번호로 들어와도 투표·답 제출은 정상 처리된다. */
+const TABLE_MAX = 40;
+/* 기준: 'joined' = QR로 입장한 테이블(서버 v18, 기본), 'count' = 1~N번 직접 지정 */
+function tableBasis(){ return localStorage.getItem('sn_table_basis')==='count' ? 'count' : 'joined'; }
+function tableCountManual(){ const n = parseInt(localStorage.getItem('sn_table_count')||'', 10); return n>=1 && n<=TABLE_MAX ? n : TABLE_MAX; }
+function joinedList(st){ return Array.isArray(st && st.joinedTables) ? st.joinedTables.map(Number).filter(n=>n>=1) : null; }
+/* 투표 현황에 쓸 '오늘 테이블' 번호 목록 */
+function activeTables(st){
+  const j = joinedList(st);
+  if(tableBasis()==='joined' && j && j.length){
+    const set = new Set(j); (st.votedTables||[]).forEach(n=>set.add(+n));   // 입장 기록 전 투표한 곳도 포함
+    return [...set].sort((a,b)=>a-b);
+  }
+  return Array.from({length:tableCountManual()}, (_,i)=>i+1);
+}
+function tableCount(){ return tableCountManual(); }
 function adminMissing(st){
+  const act = activeTables(st);
+  const tc = document.getElementById('aTableCount'); if(tc) tc.textContent = act.length;
+  const j = joinedList(st);
+  const jn = document.getElementById('aJoinedN'), jl = document.getElementById('aJoinedList');
+  if(jn){ jn.textContent = j ? j.length : '—'; jl.textContent = j ? (j.length ? '(' + j.join(', ') + ')' : '') : '(서버 v18 배포 후 표시)'; }
+  const bs = document.getElementById('tableBasisInfo');
+  if(bs) bs.textContent = (tableBasis()==='joined' && j && j.length) ? `지금 기준: QR로 입장한 ${act.length}곳` : (tableBasis()==='joined' ? `지금 기준: 아직 입장 기록이 없어 1~${tableCountManual()}번` : `지금 기준: 1~${tableCountManual()}번 (직접 지정)`);
+  const ti = document.getElementById('tableCountIn'); if(ti && !ti.value && document.activeElement!==ti) ti.value = tableCountManual();
+  const rb = document.querySelector(`input[name=tbasis][value=${tableBasis()}]`); if(rb && !document.querySelector('input[name=tbasis]:checked')) rb.checked = true;
   const box = document.getElementById('aMiss'); if(!box) return;
   const known = Array.isArray(st.votedTables);
   const done = new Set((st.votedTables||[]).map(Number));
   const miss = [];
-  for(let n=1;n<=TABLE_COUNT;n++) if(!done.has(n)) miss.push(n);
-  const key = known ? miss.join(',') : '?';
+  act.forEach(n=>{ if(!done.has(n)) miss.push(n); });
+  const key = known ? act.join(',') + ':' + miss.join(',') : '?';
   if(box.dataset.key === key) return;
   box.dataset.key = key;
   const nEl = document.getElementById('aMissN');

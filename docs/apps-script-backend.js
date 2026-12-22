@@ -87,7 +87,7 @@ const DEFAULT_PIN = '1226';
 const MIRROR_VERSION = 'v8';
 /* 배포 확인 문자열 — 붙여넣기 후 ?action=version 으로 확인한다.
    v15-score(팀별 1~10점 채점) 와 구분되도록 'v15-reveal' 로 적는다. */
-const VERSION = 'v17-guests-raffle';
+const VERSION = 'v18-tables';
 
 /* ---------- 응답 ---------- */
 function doGet(e) {
@@ -115,6 +115,7 @@ function doGet(e) {
       case 'setTeams': return json(withLock(() => setTeams(body)));
       case 'seedDemo': return json(withLock(() => seedDemo(body)));
       case 'tableLogin': return json(tableLogin(body));
+      case 'clearJoined': return json(withLock(() => clearJoined(body)));        // v18: QR 입장 기록 지우기(관리자)
       case 'listTablePws': return json(listTablePws(body));
       case 'listQuestions': return json(listQuestions(body));
       case 'askQuestion': return json(withLock(() => askQuestion(body)));
@@ -216,6 +217,11 @@ function selftest(b) {
     const bad = keys.filter(function (t) { return !scoreRowOk(v.tables[t], nTeams); });
     if (bad.length) throw new Error('형식이 다른 표 ' + bad.length + '건(테이블 ' + bad.slice(0, 5).join(',') + ') — 옛 1표 기록이면 초기화해 주세요');
     return keys.length ? (keys.length + '개 테이블 모두 ' + nTeams + '팀 점수') : '아직 없음 · 팀마다 1~10점 받음';
+  });
+  chk('QR 입장 기록(v18)', function () {
+    const j = joinedOf();
+    const n = Object.keys(j.tables).length;
+    return n ? (n + '개 테이블 입장') : '아직 없음 · QR 로 들어오면 기록됩니다';
   });
   chk('테이블 비밀번호', function () {
     const m = mirrorPw();
@@ -534,6 +540,7 @@ function buildView() {
     teams: teams.map((t, i) => ({ name: t, song: songs[i] || '' })),
     voteKind: 'score10',   /* v15: 팀마다 1~10점. 화면은 이 값이 없으면(옛 서버) 점수 입력을 열지 않는다 */
     votes: [], voteCount: Number(v.count || 0), votedTables: votedTables,
+    joinedTables: Object.keys(joinedOf(all).tables).map(Number).filter(n => n > 0).sort((a, b) => a - b),   /* v18: QR 로 입장한 테이블 */
     answerOrder: ao, answers: answers, highlightTeam: String(m.highlightTeam || ''),
     /* ★ 초청 공연(단체·곡)과 행운권(경품·당첨번호) 목록 — 화면·관리자가 같이 쓰는 공개 정보.
        경품이 수십 개여도 전체를 한 번에 내려준다: getState 응답은 캐시 하나를 공유하므로
@@ -628,6 +635,7 @@ function vote(b) {
     propSetJson('SN_MIRROR_V', v);
     /* 원본 기록(시트)도 락 안에서 — 다음 요청이 원장을 볼 때 확실히 반영됨 */
     try { sh('votes').appendRow([new Date(), b.table, sc.list.join('|')]); } catch (x) {}
+    markJoinedInLock(table);
     /* 락 안에서 화면 응답도 즉시 갱신 → 다음 getState 가 이 표를 바로 보여준다 */
     refreshView();
   } finally { lock.releaseLock(); }
@@ -652,6 +660,7 @@ function quizAnswer(b) {
     mq.items.push({ table: table, answer: b.answer, ts: Date.now() });
     mq.v = MIRROR_VERSION;
     propSetJson('SN_MIRROR_Q', mq);
+    markJoinedInLock(table);
     /* 락 안에서 화면 응답 갱신 (투표 직후 바로 보임) */
     refreshView();
   } finally { lock.releaseLock(); }
@@ -1013,6 +1022,7 @@ function seedDemo(b) {
   /* 미러도 같이 초기화 */
   propSetJson('SN_MIRROR_V', { v: MIRROR_VERSION, tables: {}, count: 0 });
   propSetJson('SN_MIRROR_Q', { v: MIRROR_VERSION, qid: '', items: [] });
+  props().setProperty('SN_JOINED', JSON.stringify({ tables: {} }));   /* v18: 초기화하면 QR 입장 기록도 새로(행사 전 시험 기록 정리) */
   refreshView();
   return { ok: true, quizCount: demo.length };
 }
@@ -1055,7 +1065,48 @@ function verifyTablePw(t, pw) {
   if (!readOk) return { ok: true, soft: true, error: 'unavailable' };
   return { ok: false, error: 'invalid' };
 }
+/* ★ v18: QR 로 들어온(로그인에 성공한) 테이블 번호를 기록 → 관리자가 '살아 있는 테이블'을 본다.
+   이미 기록된 번호면 아무것도 쓰지 않는다(40대가 같은 순간 들어와도 잠금은 처음 한 번씩만). */
+function joinedOf(all) {
+  let j = null;
+  try { j = JSON.parse(String((all ? all.SN_JOINED : props().getProperty('SN_JOINED')) || 'null')); } catch (x) { j = null; }
+  return (j && typeof j === 'object' && j.tables && typeof j.tables === 'object') ? j : { tables: {} };
+}
+/* 이미 잠금 안에서 부르는 곳(투표·답 제출)용 — 예전에 입장해 둔 폰도 투표·답을 내면 기록된다 */
+function markJoinedInLock(t) {
+  const n = Number(t);
+  if (!Number.isInteger(n) || n < 1 || n > 999) return;
+  const j = joinedOf();
+  if (j.tables[String(n)]) return;
+  j.tables[String(n)] = Date.now();
+  try { props().setProperty('SN_JOINED', JSON.stringify(j)); } catch (x) {}
+}
+function markJoined(t) {
+  const n = Number(t);
+  if (!Number.isInteger(n) || n < 1 || n > 999) return;
+  if (joinedOf().tables[String(n)]) return;
+  try {
+    withLock(() => {
+      const j = joinedOf();
+      if (j.tables[String(n)]) return;
+      j.tables[String(n)] = Date.now();
+      props().setProperty('SN_JOINED', JSON.stringify(j));
+      refreshView();
+    });
+  } catch (x) { /* 기록 실패는 입장을 막지 않는다 */ }
+}
+function clearJoined(b) {
+  if (String(b.pin) !== String(getPinValue())) return { ok: false, error: 'auth' };
+  props().setProperty('SN_JOINED', JSON.stringify({ tables: {} }));
+  refreshView();
+  return { ok: true };
+}
 function tableLogin(b) {
+  const r = tableLoginCheck(b);
+  if (r && r.ok) markJoined(String(b.table).trim());
+  return r;
+}
+function tableLoginCheck(b) {
   ensureInit();
   const t = String(b.table).trim();
   const pw = String(b.pw).trim();

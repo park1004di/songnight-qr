@@ -11,6 +11,7 @@ let S, votes, quiz, questions, pws, J, CR;
    ?action=__creditsOld&q=1 이면 옛 서버(credits 모름) 흉내. ?action=__creditsNoStart&q=1 이면 startedAt 을 주지 않는 서버 흉내. */
 const CP = (()=>{ const m={exports:{}}; new Function('module', fs.readFileSync(path.join(ROOT,'credits-parse.js'),'utf8'))(m); return m.exports; })();
 let crOld=false, crNoStart=false;
+const joined=new Set(); let joinedOld=false;   // v18: QR 입장 기록
 function seed(){
   S={mode:'idle_closed',question:'',pin:'1226',revealStep:0,guests:[],prizes:[],tickets:[],lastDraw:null,teams:'김철수(솔로몬 상점가)|박미영(양곤 한인교회 찬양팀)|이동현(플렉스패스 듀오)|최수진(한글학교 엄마합창단)|정대호(해병전우회 김영웅)|한지우(양곤 직장인 밴드)',songs:'내 사랑 내 고향|하늘을 달리다|아로요|그리움의 약속|아 버지|붉은 노을',highlightTeam:''};
   votes=[]; quiz=[]; J={scores:[],vw:50,prize:''}; CR={saved:CR?CR.saved:null,loop:false,startedAt:0};   // 명단(saved)은 초기화해도 유지 — 실서버 v16 과 같게
@@ -70,7 +71,7 @@ function ticketsNorm(arr){ arr=jsonArr(arr); if(!Array.isArray(arr))arr=[]; cons
   for(let i=0;i<arr.length&&out.length<3000;i++){ const t=String(arr[i]??'').replace(/[\r\n\t]+/g,' ').trim().slice(0,20);
     if(t!=='') out.push(t); } return out; }
 function getStateBase(){ const teams=S.teams.split('|'),songs=S.songs.split('|'); const p=S.mode.split('_'); const q=S.question?JSON.parse(S.question):null;
-  return {ok:true,mode:p[0],closed:p[1]!=='open',question:q,teams:teams.map((t,i)=>({name:t,song:songs[i]||''})),votes:[],voteCount:votes.length,votedTables:votes.map(v=>+v.table).sort((a,b)=>a-b),answerOrder:q?quiz.filter(x=>x.qid===q.id).sort((a,b)=>a.ts-b.ts).map(x=>+x.table):[],guests:guestsNorm(S.guests),prizes:prizesNorm(S.prizes),tickets:ticketsNorm(S.tickets),
+  return {ok:true,mode:p[0],closed:p[1]!=='open',question:q,teams:teams.map((t,i)=>({name:t,song:songs[i]||''})),votes:[],voteCount:votes.length,votedTables:votes.map(v=>+v.table).sort((a,b)=>a-b),...(joinedOld?{}:{joinedTables:[...joined].sort((a,b)=>a-b)}),answerOrder:q?quiz.filter(x=>x.qid===q.id).sort((a,b)=>a.ts-b.ts).map(x=>+x.table):[],guests:guestsNorm(S.guests),prizes:prizesNorm(S.prizes),tickets:ticketsNorm(S.tickets),
         lastDraw:(S.lastDraw&&typeof S.lastDraw==='object'&&S.lastDraw.number)?{index:+S.lastDraw.index,number:String(S.lastDraw.number),at:+S.lastDraw.at||0}:null,answers:(q&&p[0]==='quiz'&&p[1]!=='open')?quiz.filter(x=>x.qid===q.id).sort((a,b)=>a.ts-b.ts).map(x=>({table:+x.table,answer:q.type==='mc'?+x.answer:String(x.answer),ts:x.ts})):[],highlightTeam:S.highlightTeam}; }
 function getState(){ const o=getStateBase(); if(VOTE_MODE==='v15') o.voteKind='score10';
   if(o.mode==='result'||o.mode==='winner'){ const rf=revealedFinal(), rc=revealCount(), step=Math.min(revealStep(),rc);
@@ -103,14 +104,16 @@ function act(a,b){
     case '__bulkAnswers': { const q=S.question?JSON.parse(S.question):null; if(!q)return{ok:false}; const arr=JSON.parse(b.list||'[]'); let t=Date.now(); for(const [tb,an] of arr){ if(!quiz.some(x=>String(x.table)===String(tb)&&x.qid===q.id)) quiz.push({table:tb,qid:q.id,answer:an,ts:t++}); } return{ok:true,n:arr.length}; }
     case 'version': return {ok:true,version:'mock-'+VOTE_MODE};
     case 'adminLogin': return {ok:auth(b)};
-    case 'tableLogin': return {ok:pws[String(b.table)]===String(b.pw)};
+    case 'tableLogin': { const okk=pws[String(b.table)]===String(b.pw); if(okk&&!joinedOld) joined.add(Number(b.table)); return {ok:okk}; }
+    case 'clearJoined': { if(!auth(b))return{ok:false,error:'auth'}; if(joinedOld) return {ok:false,error:'unknown action'}; joined.clear(); return{ok:true}; }
+    case '__joinedOld': joinedOld = b.q==='1'; return {ok:true};
     case 'vote': { if(S.mode!=='vote_open')return{ok:false,error:'closed'}; if(pws[String(b.table)]!==undefined&&b.pw!==undefined&&String(b.pw)!==pws[String(b.table)])return{ok:false,error:'auth'};
       let sc=null;
       if(VOTE_MODE==='v15'){ if(b.scores===undefined||b.scores===''||b.scores===null) return{ok:false,error:b.team!==undefined&&b.team!==''?'old format':'bad scores'}; sc=scoreParse(b.scores,S.teams.split('|').length); if(!sc)return{ok:false,error:'bad scores'}; }
       if(votes.some(v=>String(v.table)===String(b.table)))return{ok:false,error:'already voted'};
-      votes.push(VOTE_MODE==='v15'?{table:b.table,scores:sc,ts:Date.now()}:{table:b.table,team:b.team,ts:Date.now()}); return{ok:true}; }
+      votes.push(VOTE_MODE==='v15'?{table:b.table,scores:sc,ts:Date.now()}:{table:b.table,team:b.team,ts:Date.now()}); if(!joinedOld) joined.add(Number(b.table)); return{ok:true}; }
     case '__voteMode': VOTE_MODE=String(b.q)==='v14'?'v14':'v15'; return{ok:true,mode:VOTE_MODE};
-    case 'quizAnswer': { if(S.mode!=='quiz_open')return{ok:false,error:'closed'}; const q=S.question?JSON.parse(S.question):null; if(!q||String(b.qid)!==String(q.id))return{ok:false,error:'stale question'}; if(quiz.some(x=>String(x.table)===String(b.table)&&x.qid===b.qid))return{ok:false,error:'already'}; quiz.push({table:b.table,qid:b.qid,answer:b.answer,ts:Date.now()}); return{ok:true}; }
+    case 'quizAnswer': { if(S.mode!=='quiz_open')return{ok:false,error:'closed'}; const q=S.question?JSON.parse(S.question):null; if(!q||String(b.qid)!==String(q.id))return{ok:false,error:'stale question'}; if(quiz.some(x=>String(x.table)===String(b.table)&&x.qid===b.qid))return{ok:false,error:'already'}; quiz.push({table:b.table,qid:b.qid,answer:b.answer,ts:Date.now()}); if(!joinedOld) joined.add(Number(b.table)); return{ok:true}; }
     case 'setMode': if(!auth(b))return{ok:false,error:'auth'}; { const ov=String(b.open).toLowerCase(); S.mode=b.mode+(ov==='true'||ov==='1'?'_open':'_closed');
       if(b.mode!=='winner') S.revealStep=0;
       if(b.mode==='credits'){ CR.loop=(String(b.loop).toLowerCase()==='true'||String(b.loop)==='1'||String(b.loop)==='yes'); CR.startedAt=Date.now(); }
@@ -152,7 +155,7 @@ function act(a,b){
       let to=b.to!==undefined&&b.to!==''?(+b.to)-1:at+((+b.dir)<0?-1:1); to=Math.max(0,Math.min(questions.length-1,to)); const r=questions.splice(at,1)[0]; questions.splice(to,0,r); reidx(); return{ok:true,questions:questions.map(Q)}; }
     case '__oldServer': oldServer=String(b.q)==='1'; return{ok:true};
     case '__failNext': failNext=String(b.q||''); failLeft=+(b.list||3); return{ok:true};
-    case 'seedDemo': if(!auth(b))return{ok:false,error:'auth'}; seed(); return{ok:true,quizCount:7};
+    case 'seedDemo': if(!auth(b))return{ok:false,error:'auth'}; seed(); joined.clear(); return{ok:true,quizCount:7};
     default: return {ok:true,mode:'ready'};
   }
 }
