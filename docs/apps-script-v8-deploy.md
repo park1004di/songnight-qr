@@ -1,7 +1,9 @@
 # Apps Script 백엔드 버전 안내 + 배포 절차
 
 > 2026 송년회 QR 시스템 · 2026-12-11 기준
-> **배포본: `docs/apps-script-backend.js` (파일 딱 하나 — 표기 `v18-tables`)** — `?action=version` 이 `v17-guests-raffle` 이면 반영 완료
+> **배포본: `docs/apps-script-backend.js` (파일 딱 하나 — 표기 `v18-tables`)** — `?action=version` 이 `v18-tables` 이면 반영 완료
+> 　· ★ v18-tables: `tableLogin` 성공(QR 입장)·투표·퀴즈 답 제출 시 입장 테이블 번호를 서버에 기록 → `getState.joinedTables` · 관리자 '📱 QR로 입장한 테이블' 표시 · `clearJoined`(PIN) 으로 기록 지우기 · 초기화(시드) 시에도 정리
+> 　  ★ 배포 순서: **사이트(프런트)는 이미 반영** → 서버만 붙여넣고 배포하면 바로 동작. 서버가 옛 버전이면 화면에 '—'로 안내만 뜨고 오류는 없음.
 > v18-tables = v15-score + **결과 공개 개편** + **후원자 영상(엔딩 크레딧)** + **초청 공연 · 행운권 추첨**
 > 　· ★ 초청 공연: `setGuests` (PIN) `{guests:[{group:"한글학교", song:"곡A"}]}` → getState 응답에 `guests:[{group,song}]` (항상 포함). 화면 표기는 `한글학교 - 곡A`.
 > 　· ★ 행운권 추첨: `setPrizes` (PIN) `{prizes:[{name:"경품명", number:null}]}` · `setTickets` (PIN) `{tickets:[1,2,3,...]}` → getState 응답에 `prizes`·`tickets`.
