@@ -9,7 +9,7 @@
   - 행사명
 
 사용법:
-  python3 tools/make-table-qr.py [--pws live-pws.json] [--outdir <디렉터리>]
+  python3 tools/make-table-qr.py [--pws live-pws.json] [--outdir <디렉터리>] [--planb | --base <주소>]
   (비밀번호는 실서버 listTablePws(관리자 PIN) 또는 docs/table-passwords.txt 에서 가져온다)
 """
 import argparse, io, json, os, re, sys, urllib.parse, urllib.request
@@ -45,13 +45,13 @@ def qr_svg(url, box=12, border=3):
     return svg.replace('<?xml version="1.0" standalone="yes"?>', '').strip()
 
 
-def build_html(pws, title_suffix=''):
+def build_html(pws, title_suffix='', base=BASE):
     pages = []
     for start in range(1, TABLES + 1, PER_PAGE):
         cards = []
         for n in range(start, min(start + PER_PAGE, TABLES + 1)):
             pw = pws[n]
-            url = f'{BASE}?table={n}&pw={pw}'
+            url = f'{base}?table={n}&pw={pw}'
             cards.append(f"""
       <div class="card">
         <div class="left">
@@ -105,6 +105,8 @@ def main():
     ap.add_argument('--pws', help='비밀번호 JSON(테이블번호:비밀번호) 또는 docs/table-passwords.txt 경로')
     ap.add_argument('--pin', default='1226', help='실서버에서 가져올 때 관리자 PIN')
     ap.add_argument('--outdir', default='/tmp/opencode/qr')
+    ap.add_argument('--planb', action='store_true', help='비상 2안: github.io 대신 Apps Script /exec 주소로 QR 을 만든다')
+    ap.add_argument('--base', help='QR 주소 앞부분을 직접 지정(예: 새 배포의 /exec 주소)')
     args = ap.parse_args()
 
     if args.pws and args.pws.endswith('.json'):
@@ -118,7 +120,9 @@ def main():
         print('비밀번호 없음:', missing, file=sys.stderr); sys.exit(1)
 
     os.makedirs(args.outdir, exist_ok=True)
-    html = build_html(pws)
+    base = args.base or (API if args.planb else BASE)
+    print('QR 주소:', base + '?table=N&pw=XXXX')
+    html = build_html(pws, base=base)
     hp = os.path.join(args.outdir, 'table-qr.html')
     open(hp, 'w', encoding='utf-8').write(html)
 
@@ -128,7 +132,7 @@ def main():
         pg = b.new_page()
         pg.goto('file://' + hp)
         pg.wait_for_timeout(800)
-        pdf = os.path.join(args.outdir, '테이블별QR-1~40.pdf')
+        pdf = os.path.join(args.outdir, '테이블별QR-1~40' + (' (비상 2안 구글 주소)' if base != BASE else '') + '.pdf')
         pg.pdf(path=pdf, format='A4', print_background=True,
                margin={'top': '8mm', 'bottom': '8mm', 'left': '8mm', 'right': '8mm'})
         # 페이지별 PNG 미리보기는 pdftoppm 으로 (정확한 페이지 단위)

@@ -87,7 +87,7 @@ const DEFAULT_PIN = '1226';
 const MIRROR_VERSION = 'v8';
 /* 배포 확인 문자열 — 붙여넣기 후 ?action=version 으로 확인한다.
    v15-score(팀별 1~10점 채점) 와 구분되도록 'v15-reveal' 로 적는다. */
-const VERSION = 'v18-tables';
+const VERSION = 'v19-planb';
 
 /* ---------- 응답 ---------- */
 function doGet(e) {
@@ -104,6 +104,9 @@ function doGet(e) {
     if (k === 'd' || k === 'action') return;
     if (p[k] !== undefined && p[k] !== '') body[k] = p[k];
   });
+  /* v19-planb: action 없이 열면(QR·스크린·관리자 주소) 화면 자체를 보내 준다 — github.io 가 막힐 때의 비상 2안.
+     프로젝트에 HTML 파일 'app'(app.html)이 없으면 예전처럼 {ok:true, mode:'ready'} 로 답한다. */
+  if (!action) { const page = appPage(p); if (page) return page; }
   try {
     switch (action) {
       case 'getState': return json(getState());
@@ -144,6 +147,34 @@ function doGet(e) {
   }
 }
 function doPost(e) { return doGet(e); }
+
+/* ---------- 비상 2안: 화면을 이 서버에서 직접 보내기 (v19-planb) ----------
+   - app.html = index.html + style.css + config.js + credits-parse.js + app.js (+ 작게 줄인 대기 포스터) 한 파일.
+     tools/build-planb-html.py 로 만든 docs/planb/app.html 을 Apps Script 편집기에 HTML 파일 'app' 으로 붙여넣는다.
+   - 구글이 화면을 틀(iframe) 안에 넣기 때문에 화면 쪽에서는 주소의 ?table= 등을 못 읽는다.
+     그래서 여기서 table·pw·screen·admin 값만 골라 window.__SN_QS 로 넣어 준다.
+   - 서버 호출은 예전처럼 같은 /exec 주소로 보낸다(화면 코드 그대로). */
+const APP_QS_KEYS = ['table', 'pw', 'screen', 'admin'];
+function appPage(p) {
+  let html;
+  try { html = HtmlService.createHtmlOutputFromFile('app').getContent(); } catch (x) { return null; }
+  const parts = [];
+  APP_QS_KEYS.forEach(function (k) {
+    if (Object.prototype.hasOwnProperty.call(p, k)) parts.push(encodeURIComponent(k) + '=' + encodeURIComponent(String(p[k] === undefined ? '' : p[k]).slice(0, 40)));
+  });
+  let boot = 'window.__SN_PLANB=true;window.__SN_QS=' + JSON.stringify(parts.length ? '?' + parts.join('&') : '') + ';';
+  /* 서버 주소: 이 배포의 /exec 주소를 그대로 쓴다(새 배포로 주소가 바뀌어도 화면이 따라온다) */
+  try { const u = ScriptApp.getService().getUrl(); if (/\/exec$/.test(u || '')) boot += 'window.__SN_API=' + JSON.stringify(u) + ';'; } catch (x) { }
+  /* 대기 포스터는 스크린에만 싣는다(폰은 데이터 절약). HTML 파일 'poster' 가 없으면 무늬 배경만 보인다. */
+  if (p.screen) {
+    try { const d = HtmlService.createHtmlOutputFromFile('poster').getContent().trim(); if (/^data:image\/(jpeg|png);base64,[A-Za-z0-9+\/=]+$/.test(d)) boot += 'window.__SN_POSTER=' + JSON.stringify(d) + ';'; } catch (x) { }
+  }
+  html = html.split('/*__SN_BOOT__*/').join(boot);
+  return HtmlService.createHtmlOutput(html)
+    .setTitle('2026 미얀마 한인회 송년회 · QR 참여')
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1, viewport-fit=cover')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+}
 
 /* ---------- 점수 키 찾기(자체 점검용) ----------
    응답 어디에든 점수 필드가 남아 있으면 찾는다. reveal.*(공개 단계 카운트)는 점수가 아니므로 제외. */

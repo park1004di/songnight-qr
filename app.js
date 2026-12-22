@@ -3,8 +3,12 @@
    참석자 C화면(?table=N) / 관리자 A화면(?admin=1) / 스크린 B화면(?screen=auto|vote|quiz|result|transit|songmain|quizmain)
    백엔드: Google Apps Script (config.js의 API_URL)
    ============================================================ */
-const qs = new URLSearchParams(location.search);
-const API_URL = window.CONFIG.API_URL;
+/* 비상 2안(v19-planb): 구글 Apps Script 서버가 이 화면을 직접 보내 줄 때는 화면이 구글의 틀(iframe) 안에서 돌아
+   location.search 가 비어 있다. 그래서 서버가 주소의 ?table=·pw=·screen=·admin= 값을 window.__SN_QS 로 넣어 준다.
+   github.io 로 열 때는 __SN_QS 가 없으므로 예전처럼 주소에서 읽는다. */
+const PLANB = !!window.__SN_PLANB;
+const qs = new URLSearchParams(window.__SN_QS || location.search);
+const API_URL = window.__SN_API || window.CONFIG.API_URL;
 /* 백엔드 스위치: config.js 의 CONFIG.BACKEND 가 'firebase' 면 Firebase RTDB REST 로 바꾸고,
    아니면 아래 Apps Script GET 경로를 그대로 쓴다. (call(action, params) 계약은 동일) */
 const FB_API = (window.SongNightAPI && window.SongNightAPI.enabled) ? window.SongNightAPI : null;
@@ -799,7 +803,7 @@ async function adminClick(e){
     return;
   }
   if(act==='logout'){
-    clearInterval(A.timer); sessionStorage.removeItem(ADMIN_KEY); location.href='?admin=1';
+    clearInterval(A.timer); sessionStorage.removeItem(ADMIN_KEY); if(PLANB) adminGate(); else location.href='?admin=1';
   }
 }
 
@@ -1360,6 +1364,8 @@ function screenOffline(){
 const WAIT_FILES = ['assets/waiting.gif', 'assets/wait-poster.jpg', 'assets/waiting.mp4'];
 const W = { file:'', tag:'' };
 async function waitProbe(){
+  // 2안: 구글 서버는 그림 파일을 따로 못 보내므로 화면 안에 넣어 온 포스터(작게 줄인 것)를 쓴다. 없으면 무늬 배경만.
+  if(PLANB) return window.__SN_POSTER ? { file:'planb-poster.jpg', tag:'planb' } : null;
   for(const f of WAIT_FILES){
     try{
       const r = await fetch(f + '?_=' + Date.now(), {method:'HEAD', cache:'no-store'});
@@ -1375,7 +1381,7 @@ const WAIT_TITLE = '<p class="s-wtag">함께한 한 해, 더 빛나는 내일을
   + '<div class="s-orn"><i></i><b>✦</b><i></i></div>';
 function waitMediaHtml(withTitle){
   if(!W.file) return '<div class="s-wmedia" id="sWMedia"></div>';
-  const src = W.file + '?w=' + W.tag;
+  const src = (PLANB && W.file==='planb-poster.jpg') ? window.__SN_POSTER : W.file + '?w=' + W.tag;
   if(W.file.endsWith('.mp4'))
     return `<div class="s-wmedia" id="sWMedia" data-art="video"><video class="wait-media" src="${src}" autoplay muted loop playsinline></video></div>`;
   if(W.file.endsWith('.gif'))
@@ -1453,10 +1459,10 @@ function screenBuild(kind, st){
   } else if(kind==='transit'){
     media = true;
     inner = `<div class="s-transit">
-      <video id="sVideo" src="assets/transit-video.mp4" autoplay muted loop playsinline></video>
+      ${PLANB ? '' : '<video id="sVideo" src="assets/transit-video.mp4" autoplay muted loop playsinline></video>'}
       <div class="s-tkick">한인회 송년의 밤</div>
       <div class="s-tmsg" id="sTmsg" data-testid="screen-transit-msg"><b>준비중입니다</b><span>잠시만 기다려주십시오</span></div>
-      <div class="s-wait" id="sWait">${waitMediaHtml(false)}</div></div>`;
+      <div class="s-wait" id="sWait"${PLANB ? ' style="display:flex"' : ''}>${waitMediaHtml(false)}</div></div>`;
   } else {
     media = true;
     inner = `<div class="s-idle">${waitMediaHtml()}<h1 class="s-sr">2026 미얀마 한인회 송년의 밤</h1>
@@ -2290,7 +2296,7 @@ function autoUpdate(){
       <p class="lead">테이블에 놓인 QR코드를 스캔해 주세요.</p>
       <input class="pin" id="t" inputmode="numeric" placeholder="테이블 번호" data-testid="home-table">
       <button class="btn" id="tgo">이동</button>`);
-    const go = ()=>{ const n = +document.getElementById('t').value; if(n>=1 && n<=40) location.search = '?table='+n; };
+    const go = ()=>{ const n = +document.getElementById('t').value; if(n>=1 && n<=40){ if(PLANB) attendee(n); else location.search = '?table='+n; } };
     document.getElementById('tgo').addEventListener('click', go);
     document.getElementById('t').addEventListener('keydown', e=>{ if(e.key==='Enter') go(); });
   }
