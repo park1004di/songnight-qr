@@ -45,13 +45,13 @@ def qr_svg(url, box=12, border=3):
     return svg.replace('<?xml version="1.0" standalone="yes"?>', '').strip()
 
 
-def build_html(pws, title_suffix=''):
+def build_html(pws, title_suffix='', base=None):
     pages = []
     for start in range(1, TABLES + 1, PER_PAGE):
         cards = []
         for n in range(start, min(start + PER_PAGE, TABLES + 1)):
             pw = pws[n]
-            url = f'{BASE}?table={n}&pw={pw}'
+            url = f'{(base or BASE)}?table={n}&pw={pw}'
             cards.append(f"""
       <div class="card">
         <div class="left">
@@ -101,11 +101,15 @@ def build_html(pws, title_suffix=''):
 
 
 def main():
+    global BASE
     ap = argparse.ArgumentParser()
     ap.add_argument('--pws', help='비밀번호 JSON(테이블번호:비밀번호) 또는 docs/table-passwords.txt 경로')
     ap.add_argument('--pin', default='1226', help='실서버에서 가져올 때 관리자 PIN')
     ap.add_argument('--outdir', default='/tmp/opencode/qr')
+    ap.add_argument('--base', default=BASE,
+                    help='QR 에 들어갈 사이트 주소(미러 주소로 바꿀 때 사용). 예: https://script.google.com/macros/s/ID/exec')
     args = ap.parse_args()
+    BASE = args.base if args.base.endswith('/') else args.base + '/'
 
     if args.pws and args.pws.endswith('.json'):
         pws = {int(k): str(v) for k, v in json.load(open(args.pws, encoding='utf-8')).items()}
@@ -118,7 +122,7 @@ def main():
         print('비밀번호 없음:', missing, file=sys.stderr); sys.exit(1)
 
     os.makedirs(args.outdir, exist_ok=True)
-    html = build_html(pws)
+    html = build_html(pws, base=BASE)
     hp = os.path.join(args.outdir, 'table-qr.html')
     open(hp, 'w', encoding='utf-8').write(html)
 
