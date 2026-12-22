@@ -34,6 +34,13 @@ var MIRROR_REPO = 'songnight-qr';
 var MIRROR_REF = 'main';
 var MIRROR_FILE = 'dist/songnight-single.html';
 
+/* 앱 원본을 가져올 주소들(앞에서부터 시도 — 하나라도 되면 그걸 쓴다) */
+var MIRROR_SOURCES = [
+  'https://raw.githubusercontent.com/park1004di/songnight-qr/main/dist/songnight-single.html',
+  'https://cdn.jsdelivr.net/gh/park1004di/songnight-qr@main/dist/songnight-single.html',
+  'https://github.com/park1004di/songnight-qr/raw/main/dist/songnight-single.html'
+];
+
 /* 앱에 넘겨줄 쿼리 키 (그 밖은 무시) */
 var MIRROR_KEYS = ['table', 'pw', 'screen', 'admin'];
 
@@ -54,19 +61,33 @@ function doGet(e) {
 }
 
 function mirrorHtml(p) {
-  var url = 'https://raw.githubusercontent.com/' + MIRROR_OWNER + '/' + MIRROR_REPO +
-            '/' + MIRROR_REF + '/' + MIRROR_FILE;
-  var res = UrlFetchApp.fetch(url, { muteHttpExceptions: true, followRedirects: true });
-  if (res.getResponseCode() !== 200) {
-    throw new Error('앱 원본을 가져오지 못했습니다 (HTTP ' + res.getResponseCode() + ') — ' + url);
+  var html = null;
+  var errs = [];
+  for (var i = 0; i < MIRROR_SOURCES.length; i++) {
+    var url = MIRROR_SOURCES[i];
+    try {
+      var res = UrlFetchApp.fetch(url, { muteHttpExceptions: true, followRedirects: true });
+      if (res.getResponseCode() !== 200) {
+        errs.push(url + ' → HTTP ' + res.getResponseCode());
+        continue;
+      }
+      var body = res.getContentText();
+      if (!body || body.indexOf('__SN_QS__') < 0) {
+        errs.push(url + ' → 형식 다름');
+        continue;
+      }
+      html = body;
+      break;
+    } catch (e) {
+      errs.push(url + ' → ' + ((e && e.message) || e));
+    }
   }
-  var html = res.getContentText();
-  if (!html || html.indexOf('__SN_QS__') < 0) {
-    throw new Error('앱 원본 형식이 다릅니다 (__SN_QS__ 표시 없음) — ' + url);
+  if (html === null) {
+    throw new Error('앱 원본을 가져오지 못했습니다: ' + errs.join(' | '));
   }
   var parts = [];
-  for (var i = 0; i < MIRROR_KEYS.length; i++) {
-    var k = MIRROR_KEYS[i];
+  for (var i2 = 0; i2 < MIRROR_KEYS.length; i2++) {
+    var k = MIRROR_KEYS[i2];
     var v = p[k];
     if (v !== undefined && v !== null && String(v) !== '') {
       parts.push(encodeURIComponent(k) + '=' + encodeURIComponent(String(v)));

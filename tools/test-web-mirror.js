@@ -74,5 +74,17 @@ function makeSandbox(fetchImpl) {
   chk(html.includes('action=version'), '안내 화면에 서버 확인 링크가 있다');
 }
 
+// 4) 첫 번째 주소가 막혀도 두 번째 주소로 넘어간다
+{
+  let call = 0;
+  const { sandbox } = makeSandbox(() => {
+    call++;
+    if (call === 1) return { getResponseCode: () => 403, getContentText: () => '' };
+    return { getResponseCode: () => 200, getContentText: () => fs.readFileSync(SINGLE, 'utf8') };
+  });
+  const html = sandbox.doGet({ parameter: { table: '3' } }).getContent();
+  chk(html.includes('window.SN_QS="?table=3"') && call === 2, '두 번째 주소로 넘어가서 서빙', call);
+}
+
 console.log(fails ? 'FAIL ' + fails + '건' : '모두 통과');
 process.exit(fails ? 1 : 0);
