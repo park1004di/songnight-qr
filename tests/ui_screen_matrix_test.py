@@ -75,7 +75,7 @@ with sync_playwright() as p:
         chk(all(o['x'] <= 0 for o in ov), f'{label}: 가로 넘침 0', [o['x'] for o in ov])
         chk(all(o['y'] <= 2 for o in ov), f'{label}: 세로 넘침 0', [o['y'] for o in ov])
         texts = [s.inner_text('[data-testid=screen-root]') for s in screens]
-        # 준비영상 화면은 문구가 '잠시 후 시작합니다' 뿐이라 짧다 — 내용이 있는지(빈 화면 아닌지)만 본다
+        # 준비영상 화면은 가운데 문구만 있어 짧다 — 내용이 있는지(빈 화면 아닌지)만 본다
         chk(all(len(t.strip()) >= 5 for t in texts), f'{label}: 화면에 내용 표시', [len(t.strip()) for t in texts])
         if needle:
             chk(all(needle in t for t in texts), f'{label}: "{needle}" 표시', texts[0][:100])
@@ -149,7 +149,15 @@ with sync_playwright() as p:
     check_mode('마무리(크레딧)', 'credits', '함께해주시는')
     # ⑬ 준비영상
     api('setMode', pin=PIN, mode='transit', open='true'); adm.wait_for_timeout(2200)
-    check_mode('준비영상', 'transit', '잠시 후 시작합니다')
+    check_mode('준비영상', 'transit', '준비중입니다')
+    chk(all('잠시만 기다려주십시오' in s.inner_text('[data-testid=screen-root]') for s in screens),
+        '준비영상: "잠시만 기다려주십시오" 표시')
+    chk(all(s.locator('[data-testid=screen-transit-msg]').count() == 1 for s in screens),
+        '준비영상: 가운데 문구 한 개 표시')
+    # 문구가 화면 정중앙에 있는지 (1920x1080 기준 좌우·상하 중앙에서 12% 이내)
+    ctr = [s.evaluate("()=>{const e=document.querySelector('[data-testid=screen-transit-msg]');if(!e)return null;const r=e.getBoundingClientRect();return {dx:Math.abs((r.left+r.right)/2-innerWidth/2),dy:Math.abs((r.top+r.bottom)/2-innerHeight/2)};}") for s in screens]
+    chk(all(c and c['dx'] < 1920*0.12 and c['dy'] < 1080*0.12 for c in ctr),
+        '준비영상: 문구가 화면 중앙', ctr)
     # ⑭ 대기 복귀
     api('setMode', pin=PIN, mode='idle', open='false'); adm.wait_for_timeout(1800)
     check_mode('대기 복귀', 'idle', '한인회 송년의 밤')

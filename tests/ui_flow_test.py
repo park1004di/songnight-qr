@@ -104,7 +104,7 @@ def run(rnd, shots):
     if shots: scr.screenshot(path=f'{shots}/screen_quiz.png'); adm.screenshot(path=f'{shots}/admin_quiz.png'); phones[0].screenshot(path=f'{shots}/phone_quiz.png')
     # 준비영상
     adm.click('[data-testid=tab-transit]'); adm.click('[data-testid=act-transit]')
-    chk(wait_text(scr,'[data-testid=screen-root]','잠시 후 시작',4000),'스크린 준비영상(대체화면)')
+    chk(wait_text(scr,'[data-testid=screen-root]','준비중입니다',4000),'스크린 준비영상(대체화면)')
     chk(wait_text(phones[0],'[data-testid=guest-body]','준비 중',90000),'폰 대기 화면')
     if shots: scr.wait_for_timeout(2800); scr.screenshot(path=f'{shots}/screen_transit.png'); adm.screenshot(path=f'{shots}/admin_transit.png')
     # 노래자랑 복귀
