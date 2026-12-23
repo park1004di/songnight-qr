@@ -22,3 +22,6 @@ __pycache__/
 # 배포 묶음(빌드 산출물)
 dist/myanmar-server/
 tools/myanmar-server/data/
+
+# 운영 스냅샷(비밀번호 포함·커밋 금지)
+tools/seed-live.json
