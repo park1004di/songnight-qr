@@ -21,3 +21,4 @@ __pycache__/
 
 # 배포 묶음(빌드 산출물)
 dist/myanmar-server/
+tools/myanmar-server/data/
