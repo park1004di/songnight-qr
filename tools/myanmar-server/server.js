@@ -158,7 +158,18 @@ function tablePwSheet() {
 function seedPasswords() {
   const sh = tablePwSheet();
   if (!sh) return;
-  if (sh.getLastRow() > 0) { console.log('테이블 비밀번호는 이미 있음(' + (sh.getLastRow() - 1) + '개) — 그대로 둠'); return; }
+  if (sh.getLastRow() > 0) {
+    /* 예전 버전이 앱스크립트 응답 배열을 문자열로 붙여('1,8836') 저장한 경우 → 바로잡는다 */
+    const fixed = repairPasswordRows(sh);
+    if (fixed) {
+      /* 백엔드가 비밀번호 목록을 속성(SN_MIRROR_PW)에 캐시하므로 함께 지운다 */
+      if (STATE.props) delete STATE.props['SN_MIRROR_PW'];
+      saveNow();
+      console.log('기존 테이블 비밀번호 형식 바로잡음(' + fixed + '개)');
+    }
+    else console.log('테이블 비밀번호는 이미 있음(' + (sh.getLastRow() - 1) + '개) — 그대로 둠');
+    return;
+  }
   sh.appendRow(['table', 'pw']);   // 머리글(백엔드가 첫 줄을 머리글로 취급한다)
   // 0) 테스트용(모의 서버와 같은 공식) — 명시적으로 켠 경우에만
   if (process.env.SN_SEED_MOCK_PWS === '1') {
@@ -184,9 +195,22 @@ function seedPasswords() {
     const out = require('child_process').execFileSync('curl', ['-sL', '-m', '40', LIVE + '?action=listTablePws&pin=' + encodeURIComponent(pin)], { encoding: 'utf8' });
     const d = JSON.parse(out);
     if (d && d.ok && d.pws) {
-      Object.keys(d.pws).forEach(k => sh.appendRow([String(k), String(d.pws[k])]));
+      /* 앱스크립트 응답 형식: pws = [[1,'8836'], [2,'2695'], ...] (테이블번호,비밀번호 쌍 배열).
+         예전 버전은 이 배열을 문자열로 붙여('1,8836') 저장 → 비밀번호가 통째로 깨졌다. */
+      let n = 0;
+      if (Array.isArray(d.pws)) {
+        d.pws.forEach(pair => {
+          if (Array.isArray(pair) && pair.length >= 2) { sh.appendRow([String(pair[0]), String(pair[1])]); n++; }
+          else {
+            const m = String(pair).match(/(\d{1,2})\D{1,3}(\d{4})/);
+            if (m) { sh.appendRow([m[1], m[2]]); n++; }
+          }
+        });
+      } else {
+        Object.keys(d.pws).forEach(k => { sh.appendRow([String(k), String(d.pws[k])]); n++; });
+      }
       saveNow();
-      console.log('앱스크립트 서버에서 테이블 비밀번호 ' + Object.keys(d.pws).length + '개 내려받음');
+      console.log('앱스크립트 서버에서 테이블 비밀번호 ' + n + '개 내려받음');
       return;
     }
     console.log('앱스크립트 서버에서 비밀번호를 못 받았습니다(무시)');
@@ -195,12 +219,33 @@ function seedPasswords() {
   }
 }
 
+/* '1,8836' 처럼 붙어 있는 비밀번호 행을 ['1','8836'] 형태로 바로잡는다. */
+function repairPasswordRows(sh) {
+  const rows = STATE.sheets && STATE.sheets.tablepw;
+  if (!rows || !rows.length) return 0;
+  let fixed = 0;
+  for (let i = 1; i < rows.length; i++) {
+    const row = rows[i];
+    if (!row || row.length < 2) continue;
+    const pw = String(row[1]);
+    if (!pw.includes(',')) continue;
+    const parts = pw.split(',').map(s => String(s).trim());
+    const num = parts[0], val = parts[1];
+    if (!/^\d{1,2}$/.test(num) || !/^\d{3,6}$/.test(val || '')) continue;
+    row[0] = num; row[1] = val;
+    fixed++;
+  }
+  return fixed;
+}
+
 const env = makeEnv();
 const backendCode = fs.readFileSync(BACKEND_FILE, 'utf8');
 vm.createContext(env);
+/* 비밀번호 준비(정정 포함)를 백엔드 코드 로드보다 먼저 해야 한다 —
+   백엔드가 비밀번호 목록을 로드 시점에 한 번 읽어 캐시하기 때문. */
+seedPasswords();
 vm.runInContext(backendCode, env, { filename: BACKEND_FILE });
 console.log('백엔드 로드:', path.basename(BACKEND_FILE), '· 데이터 폴더:', DATA_DIR);
-seedPasswords();
 
 /* ---------- 화면(앱) ---------- */
 let APP_HTML = null;
