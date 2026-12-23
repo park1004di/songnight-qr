@@ -87,7 +87,7 @@ const DEFAULT_PIN = '1226';
 const MIRROR_VERSION = 'v8';
 /* 배포 확인 문자열 — 붙여넣기 후 ?action=version 으로 확인한다.
    v15-score(팀별 1~10점 채점) 와 구분되도록 'v15-reveal' 로 적는다. */
-const VERSION = 'v18-tables';
+const VERSION = 'v19-onephone';
 
 /* ---------- 응답 ---------- */
 function doGet(e) {
@@ -541,6 +541,7 @@ function buildView() {
     voteKind: 'score10',   /* v15: 팀마다 1~10점. 화면은 이 값이 없으면(옛 서버) 점수 입력을 열지 않는다 */
     votes: [], voteCount: Number(v.count || 0), votedTables: votedTables,
     joinedTables: Object.keys(joinedOf(all).tables).map(Number).filter(n => n > 0).sort((a, b) => a - b),   /* v18: QR 로 입장한 테이블 */
+    seats: seatsPublic(all),   /* v19: 테이블별 '지금 쓰는 폰' 표시(폰 고유값은 내보내지 않는다) */
     answerOrder: ao, answers: answers, highlightTeam: String(m.highlightTeam || ''),
     /* ★ 초청 공연(단체·곡)과 행운권(경품·당첨번호) 목록 — 화면·관리자가 같이 쓰는 공개 정보.
        경품이 수십 개여도 전체를 한 번에 내려준다: getState 응답은 캐시 하나를 공유하므로
@@ -616,6 +617,7 @@ function vote(b) {
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
+    if (!seatTake(table, b.dev, false).ok) return { ok: false, error: 'moved' };   /* v19: 다른 폰으로 바뀐 테이블 */
     const v = mirrorV();
     if (!v.tables) v.tables = {};
     if (v.tables[table] !== undefined) return { ok: false, error: 'already voted' };
@@ -653,6 +655,7 @@ function quizAnswer(b) {
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
+    if (!seatTake(table, b.dev, false).ok) return { ok: false, error: 'moved' };   /* v19: 다른 폰으로 바뀐 테이블 */
     const mq = mirrorQ();
     if (!mq.items) mq.items = [];
     if (String(mq.qid) !== String(q.id)) { mq.qid = String(q.id); mq.items = []; }
@@ -1022,6 +1025,7 @@ function seedDemo(b) {
   /* 미러도 같이 초기화 */
   propSetJson('SN_MIRROR_V', { v: MIRROR_VERSION, tables: {}, count: 0 });
   propSetJson('SN_MIRROR_Q', { v: MIRROR_VERSION, qid: '', items: [] });
+  seatClear();
   props().setProperty('SN_JOINED', JSON.stringify({ tables: {} }));   /* v18: 초기화하면 QR 입장 기록도 새로(행사 전 시험 기록 정리) */
   refreshView();
   return { ok: true, quizCount: demo.length };
@@ -1095,7 +1099,33 @@ function markJoined(t) {
     });
   } catch (x) { /* 기록 실패는 입장을 막지 않는다 */ }
 }
+/* ★ v19: 한 테이블 = 폰 한 대.
+   SN_SEAT = { tables: { '<table>': { d: 폰 고유값, s: 공개 표시 } } }
+   · 다른 폰이 로그인하면 'in use' 를 돌려주고, force 로 다시 오면 새 폰으로 바꾼다(먼저 폰은 s 가 달라져 로그아웃).
+   · 투표·답도 지금 쓰는 폰에서만 받는다. 주인이 없으면(기록을 지운 직후) 먼저 보낸 폰이 주인이 된다. */
+function seatOf(all) {
+  let j = null;
+  try { j = JSON.parse(String((all ? all.SN_SEAT : props().getProperty('SN_SEAT')) || 'null')); } catch (x) { j = null; }
+  return j && j.tables ? j : { tables: {} };
+}
+function seatsPublic(all) {
+  const t = seatOf(all).tables, out = {};
+  Object.keys(t).forEach(k => { out[k] = t[k].s; });
+  return out;
+}
+/* 잠금 안에서 부른다. */
+function seatTake(table, dev, force) {
+  const k = String(Number(table)), d = String(dev || '').slice(0, 64), j = seatOf(), cur = j.tables[k];
+  if (cur && d && cur.d === d) return { ok: true, seat: cur.s };
+  if (cur && !(force && d)) return { ok: false };
+  if (!d) return { ok: true, seat: '' };
+  j.tables[k] = { d: d, s: Math.random().toString(36).slice(2, 10) };
+  props().setProperty('SN_SEAT', JSON.stringify(j));
+  return { ok: true, seat: j.tables[k].s, changed: true };
+}
+function seatClear() { props().setProperty('SN_SEAT', JSON.stringify({ tables: {} })); }
 function clearJoined(b) {
+  if (String(b.pin) === String(getPinValue())) seatClear();
   if (String(b.pin) !== String(getPinValue())) return { ok: false, error: 'auth' };
   props().setProperty('SN_JOINED', JSON.stringify({ tables: {} }));
   refreshView();
@@ -1103,8 +1133,12 @@ function clearJoined(b) {
 }
 function tableLogin(b) {
   const r = tableLoginCheck(b);
-  if (r && r.ok) markJoined(String(b.table).trim());
-  return r;
+  if (!r || !r.ok) return r;
+  const force = String(b.force) === '1' || String(b.force) === 'true';
+  const seat = withLock(() => { const x = seatTake(b.table, b.dev, force); if (x.changed) refreshView(); return x; });
+  if (!seat.ok) return { ok: false, error: 'in use' };
+  markJoined(String(b.table).trim());
+  return { ok: true, seat: seat.seat };
 }
 function tableLoginCheck(b) {
   ensureInit();
