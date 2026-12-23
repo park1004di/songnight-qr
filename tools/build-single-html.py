@@ -46,7 +46,7 @@ def poster_data_uri():
     return 'data:image/jpeg;base64,' + base64.b64encode(b).decode('ascii')
 
 
-def patch_app(js, poster):
+def patch_app(js, poster, video_src=''):
     before = js
     # 1) 쿼리 파라미터는 서버가 넣어 준 window.SN_QS 를 우선 사용
     js = js.replace(
@@ -61,8 +61,12 @@ def patch_app(js, poster):
     js = js.replace("const src = W.file + '?w=' + W.tag;",
                     "const src = W.file.indexOf('data:') === 0 ? W.file : (W.file + '?w=' + W.tag);")
     # 4) 준비영상 mp4 는 미러에 없다 → 소스를 비워 포스터 폴백이 뜨게 한다
-    js = js.replace('<video id="sVideo" src="assets/transit-video.mp4"',
-                    '<video id="sVideo" src=""')
+    if video_src:
+        js = js.replace('<video id="sVideo" src="assets/transit-video.mp4"',
+                        '<video id="sVideo" src="%s"' % video_src)
+    else:
+        js = js.replace('<video id="sVideo" src="assets/transit-video.mp4"',
+                        '<video id="sVideo" src=""')
     if js == before:
         raise SystemExit('app.js 패치가 하나도 적용되지 않았다 — app.js 가 바뀌었는지 확인')
     return js
@@ -72,11 +76,17 @@ def json_str(s):
     return '"' + s.replace('\\', '\\\\').replace('"', '\\"') + '"'
 
 
-def build():
+def build(api_base=None, out=None, video_src=''):
     css = read('assets/style.css')
     cfg = read('config.js')
+    if api_base:
+        import re as _re
+        cfg2 = _re.sub(r'API_URL:\s*"[^"]*"', 'API_URL: "%s"' % api_base, cfg)
+        if cfg2 == cfg:
+            raise SystemExit('config.js 의 API_URL 을 찾지 못했습니다')
+        cfg = cfg2
     cp = read('credits-parse.js')
-    app = patch_app(read('app.js'), poster_data_uri())
+    app = patch_app(read('app.js'), poster_data_uri(), video_src)
 
     html = ['<!doctype html>', '<html lang="ko">', '<head>', '<meta charset="utf-8" />',
             '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />',
@@ -90,13 +100,24 @@ def build():
             '<script>', cp, '</script>',
             '<script>', app, '</script>',
             '</body>', '</html>']
-    out = '\n'.join(html)
+    body = '\n'.join(html)
     os.makedirs(DIST, exist_ok=True)
-    with open(OUT, 'w', encoding='utf-8') as f:
-        f.write(out)
-    print('완료: %s (%.0f KB)' % (OUT, len(out.encode('utf-8')) / 1024))
-    return OUT
+    path = out or OUT
+    d = os.path.dirname(path)
+    if d:
+        os.makedirs(d, exist_ok=True)
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write(body)
+    print('완료: %s (%.0f KB)' % (path, len(body.encode('utf-8')) / 1024))
+    return path
 
 
 if __name__ == '__main__':
-    build()
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--api-base', help='config.js 의 API_URL 을 이 값으로 바꾼다 (예: __SN_API__ 는 서버가 치환)')
+    ap.add_argument('--out', help='출력 파일 경로')
+    ap.add_argument('--video-src', default='',
+                    help='준비영상 주소(같은 서버에서 제공할 때 예: assets/transit-video.mp4). 비우면 포스터 폴백')
+    a = ap.parse_args()
+    build(a.api_base, a.out, a.video_src)
