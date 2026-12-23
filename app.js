@@ -122,6 +122,58 @@ const PW_KEY = t => 'sn_tpw_' + t;
 const DONE_KEY = (t, what) => 'sn_done_' + t + '_' + what;
 function tablePw(t){ return localStorage.getItem(PW_KEY(t)) || sessionStorage.getItem(PW_KEY(t)) || ''; }
 
+/* ---------- 한 테이블 = 폰 한 대 (서버 v19) ----------
+   DEV: 이 폰의 고유값(서버에만 보냄). SEAT: 서버가 준 '지금 쓰는 폰' 표시. getState.seats 의 값과 다르면 다른 폰으로 바뀐 것이다. */
+let DEV_ID = '';
+function devId(){
+  if(DEV_ID) return DEV_ID;
+  try{ DEV_ID = localStorage.getItem('sn_dev') || ''; }catch(e){}
+  if(!DEV_ID){
+    DEV_ID = Array.from(crypto.getRandomValues(new Uint8Array(16)), x=>x.toString(16).padStart(2,'0')).join('');
+    try{ localStorage.setItem('sn_dev', DEV_ID); }catch(e){}
+  }
+  return DEV_ID;
+}
+let mySeat = '';
+async function seatLogin(tableNo, pw, force){
+  const p = {table:tableNo, pw, dev:devId()}; if(force) p.force = 1;
+  const r = await call('tableLogin', p);
+  if(r.ok) mySeat = r.seat || '';
+  return r;
+}
+const NETERR = r => r.error==='network' || r.error==='timeout' || r.error==='unavailable';
+function stopGuest(){ clearTimeout(guestTimer); guestTimer = null; guestRun++; }
+/* kind: 'ask' 두 번째 폰 · 'kicked' 로그아웃된 폰 · 'no' 아니요를 누른 폰 */
+function seatScreen(tableNo, pw, kind){
+  stopGuest(); mySeat = '';
+  localStorage.removeItem(PW_KEY(tableNo)); sessionStorage.removeItem(PW_KEY(tableNo));
+  const T = {
+    ask: ['이미 로그인한 폰이 있습니다', '그래도 이 폰으로 로그인하시겠습니까?<br><span class="hint">"예"를 누르면 먼저 쓰던 폰은 자동으로 로그아웃됩니다.<br>이미 보낸 투표와 답은 그대로 남습니다.</span>'],
+    kicked: ['로그아웃되었습니다', '이 테이블은 다른 폰에서 사용하고 있습니다.'],
+    no: ['로그인하지 않았습니다', '먼저 로그인한 폰을 계속 사용해 주세요.']}[kind];
+  card(`
+    <h1 class="title">2026 송년의 밤</h1>
+    <div class="tbl-badge">${tableNo}번 테이블</div>
+    <div class="done" data-testid="seat-${kind}">${T[0]}</div>
+    <p class="lead" style="word-break:keep-all">${T[1]}</p>
+    ${kind==='ask' ? `<button class="btn" id="seatYes" data-testid="seat-yes">예, 이 폰으로 바꾸기</button>
+      <button class="btn ghost" id="seatNo" data-testid="seat-no" style="margin-top:12px">아니요</button>`
+      : `<button class="btn ghost" id="seatBack" data-testid="seat-back">이 폰으로 로그인하기</button>`}
+    <div class="err" id="terr"></div>`);
+  const on = (id, fn)=>{ const el = document.getElementById(id); if(el) el.addEventListener('click', fn); };
+  on('seatNo', ()=>seatScreen(tableNo, pw, 'no'));
+  on('seatBack', ()=>seatScreen(tableNo, pw, 'ask'));
+  on('seatYes', async()=>{
+    const y = document.getElementById('seatYes'), n = document.getElementById('seatNo');
+    y.disabled = n.disabled = true; y.textContent = '바꾸는 중…';
+    const r = await seatLogin(tableNo, pw, true);
+    if(r.ok){ localStorage.setItem(PW_KEY(tableNo), pw); startGuest(tableNo); return; }
+    if(!NETERR(r)){ tableGate(tableNo, '비밀번호가 맞지 않습니다'); return; }
+    y.disabled = n.disabled = false; y.textContent = '예, 이 폰으로 바꾸기';
+    document.getElementById('terr').textContent = '연결이 늦습니다. 다시 눌러 주세요';
+  });
+}
+
 function guestShell(tableNo){
   card(`
     <h1 class="title">2026 송년의 밤</h1>
@@ -146,8 +198,9 @@ function tableGate(tableNo, msg){
     const err = document.getElementById('terr');
     if(!/^\d{4}$/.test(pw)){ err.textContent='4자리 숫자를 입력해 주세요'; return; }
     const btn = document.getElementById('tgo'); btn.disabled = true; btn.textContent = '확인 중…';
-    const r = await call('tableLogin', {table:tableNo, pw});
+    const r = await seatLogin(tableNo, pw);
     btn.disabled = false; btn.textContent = '참여하기';
+    if(r.error==='in use'){ seatScreen(tableNo, pw, 'ask'); return; }
     if(!r.ok){
       err.textContent = (r.error==='network'||r.error==='timeout'||r.error==='unavailable') ? '연결이 늦습니다. 다시 눌러 주세요' : '비밀번호가 맞지 않습니다';
       return;
@@ -162,18 +215,14 @@ function tableGate(tableNo, msg){
 async function attendee(tableNo){
   if(!(tableNo>=1 && tableNo<=40)){ card('<p class="lead">테이블 번호가 올바르지 않습니다.<br>QR코드를 다시 스캔해 주세요.</p>'); return; }
   const urlPw = qs.get('pw');
-  let pinged = false;
-  if(urlPw && /^\d{4}$/.test(urlPw) && !tablePw(tableNo)){
-    pinged = true;
-    // QR에 들어 있는 비밀번호도 서버에서 한 번 확인한다(틀린 QR이면 입력 화면으로).
-    const r = await call('tableLogin', {table:tableNo, pw:urlPw});
-    if(r.ok) localStorage.setItem(PW_KEY(tableNo), urlPw);
-    else if(r.error!=='network' && r.error!=='timeout' && r.error!=='unavailable'){ tableGate(tableNo, 'QR의 비밀번호가 맞지 않습니다. 직접 입력해 주세요'); return; }
-    else localStorage.setItem(PW_KEY(tableNo), urlPw);
-  }
-  if(tablePw(tableNo)){
-    /* 이미 들어와 있던 폰도 화면을 열 때마다 한 번 '입장' 을 알린다 → 관리자의 '입장한 테이블' 에 잡힌다(서버 v18) */
-    if(!pinged) setTimeout(()=>call('tableLogin', {table:tableNo, pw:tablePw(tableNo)}), Math.random()*3000);
+  const saved = tablePw(tableNo), pw = saved || (/^\d{4}$/.test(urlPw||'') ? urlPw : '');
+  if(pw){
+    card(`<h1 class="title">2026 송년의 밤</h1><div class="tbl-badge">${tableNo}번 테이블</div><p class="lead">확인 중…</p>`);
+    // 화면을 열 때마다 서버에서 비밀번호와 '지금 쓰는 폰'을 확인한다. 연결이 안 되면 일단 열고, 연결되면 guestTick 이 다시 확인한다.
+    const r = await seatLogin(tableNo, pw);
+    if(r.error==='in use'){ seatScreen(tableNo, pw, 'ask'); return; }
+    if(!r.ok && !NETERR(r)){ localStorage.removeItem(PW_KEY(tableNo)); tableGate(tableNo, 'QR의 비밀번호가 맞지 않습니다. 직접 입력해 주세요'); return; }
+    localStorage.setItem(PW_KEY(tableNo), pw);
     startGuest(tableNo); return;
   }
   tableGate(tableNo);
@@ -186,7 +235,7 @@ async function attendee(tableNo){
      'Triggers total runtime'(트리거 실행) 항목이며 웹앱 요청 한도로 문서화된 값이 아니다.
      근거: https://developers.google.com/apps-script/guides/services/quotas */
 const GUEST_POLL_MS = 5000, GUEST_JITTER_MS = 1500;
-let guestTimer = null, guestView = '', guestBusy = false;
+let guestRun = 0, guestTimer = null, guestView = '', guestBusy = false;
 function startGuest(tableNo){
   guestShell(tableNo); guestView = '';
   const tick = async()=>{
@@ -195,16 +244,26 @@ function startGuest(tableNo){
     try{ await guestTick(tableNo); } finally { guestBusy = false; }
   };
   clearTimeout(guestTimer);
-  const loop = async()=>{ await tick(); guestTimer = setTimeout(loop, GUEST_POLL_MS + Math.random()*GUEST_JITTER_MS); };
+  const run = ++guestRun;   // 로그아웃된 뒤 늦게 끝난 조회가 폴링을 되살리지 않게
+  const loop = async()=>{ if(run!==guestRun) return; await tick(); if(run!==guestRun) return; guestTimer = setTimeout(loop, GUEST_POLL_MS + Math.random()*GUEST_JITTER_MS); };
   // 첫 조회도 0~1초 흩어서 시작한다(행사장에서 40대가 동시에 QR을 열 때 대비)
   guestTimer = setTimeout(loop, Math.random()*1000);
 }
 async function guestTick(tableNo){
   const body = document.getElementById('body'); if(!body) return;
-  const st = await call('getState');
+  const run = guestRun, st = await call('getState');
+  if(run!==guestRun) return;
   if(!st.ok){
     if(!guestView) body.innerHTML = '<p class="lead">⚠️ 연결을 기다리는 중입니다…<br><span class="hint">자동으로 다시 연결합니다</span></p>';
     return;
+  }
+  /* 다른 폰으로 바뀌었는지: 표시가 다르면 서버에 한 번 더 물어보고 정한다. 표시가 없으면(기록 지움) 그대로 쓴다. */
+  const seat = st.seats && st.seats[tableNo];
+  if(st.seats && (mySeat ? (seat && seat!==mySeat) : true)){
+    const had = !!mySeat, pw = tablePw(tableNo), r = await seatLogin(tableNo, pw);
+    if(run!==guestRun) return;
+    if(r.error==='in use') return seatScreen(tableNo, pw, had ? 'kicked' : 'ask');
+    if(!r.ok && !NETERR(r)){ stopGuest(); localStorage.removeItem(PW_KEY(tableNo)); return tableGate(tableNo, '비밀번호를 다시 입력해 주세요'); }
   }
   const k = modeKey(st);
   const qid = st.question ? st.question.id : '';
@@ -215,8 +274,8 @@ async function guestTick(tableNo){
   const serverVoted = Array.isArray(st.votedTables) ? st.votedTables.map(Number).includes(+tableNo) : (+st.voteCount>0);
   if(localStorage.getItem(vKey) && !serverVoted && !fresh(vKey)){ localStorage.removeItem(vKey); }
   if(qid && localStorage.getItem(qKey) && !(st.answerOrder||[]).map(Number).includes(+tableNo) && !fresh(qKey)){ localStorage.removeItem(qKey); }
-  const voted = !!localStorage.getItem(vKey);
-  const answered = qid && !!localStorage.getItem(qKey);
+  const voted = !!localStorage.getItem(vKey) || (Array.isArray(st.votedTables) && serverVoted);   // 바꾼 폰에서도 '투표 완료'로 보인다
+  const answered = qid && (!!localStorage.getItem(qKey) || (st.answerOrder||[]).map(Number).includes(+tableNo));
   const view = [k, qid, voted?'v':'', answered?'a':'', scoreVote(st)?'s':'', k==='credits' && creditsLoopOf(st)?'l':'', evGuestSig(st, k)].join('|');
   if(view === guestView) return;   // 같은 화면이면 손대지 않는다
   guestView = view;
@@ -310,7 +369,7 @@ async function scoreSubmit(body, tableNo, teams, sc){
   const go = document.getElementById('scGo'), back = document.getElementById('scBack'), err = document.getElementById('err');
   go.disabled = true; back.disabled = true; go.textContent = '보내는 중…';
   body.querySelectorAll('.sc-b').forEach(b=>b.disabled = true);
-  const r = await call('vote', {table:tableNo, scores:sc.join('|'), pw:tablePw(tableNo)}, {onRetry:(n,m)=>{ go.textContent = `다시 보내는 중… (${n}/${m})`; }});
+  const r = await call('vote', {table:tableNo, scores:sc.join('|'), pw:tablePw(tableNo), dev:devId()}, {onRetry:(n,m)=>{ go.textContent = `다시 보내는 중… (${n}/${m})`; }});
   if(r.ok || r.error==='already voted'){
     const txt = r.ok ? `${teams.length}팀 모두에 점수를 보냈습니다` : '이미 다른 기기에서 점수를 보낸 테이블입니다';
     localStorage.setItem(DONE_KEY(tableNo,'vote'), txt);
@@ -320,6 +379,7 @@ async function scoreSubmit(body, tableNo, teams, sc){
     return r.ok ? guestDone(body, '🗳 투표 완료!', txt) : guestDone(body, '🗳 이미 투표한 테이블입니다', '한 테이블당 한 번만 보낼 수 있습니다');
   }
   if(r.error==='closed'){ guestView=''; return guestDone(body, '⏰ 투표가 마감되었습니다', '결과 발표를 기다려 주세요'); }
+  if(r.error==='moved') return seatScreen(tableNo, tablePw(tableNo), 'kicked');
   if(r.error==='auth'){ localStorage.removeItem(PW_KEY(tableNo)); return tableGate(tableNo, '비밀번호를 다시 입력해 주세요'); }
   body.querySelectorAll('.sc-b').forEach(b=>b.disabled = false);
   go.disabled = false; back.disabled = false; go.textContent = '다시 보내기'; err.textContent = guestFail(r);
@@ -340,7 +400,7 @@ function guestVote(body, tableNo, st){
     const err = document.getElementById('err'), btn = document.getElementById('send');
     if(sel==null){ err.textContent = '팀을 먼저 골라 주세요'; return; }
     btn.disabled = true; btn.textContent = '보내는 중…';
-    const r = await call('vote', {table:tableNo, team:sel, pw:tablePw(tableNo)}, {onRetry:(n,m)=>{ btn.textContent = `다시 보내는 중… (${n}/${m})`; }});
+    const r = await call('vote', {table:tableNo, team:sel, pw:tablePw(tableNo), dev:devId()}, {onRetry:(n,m)=>{ btn.textContent = `다시 보내는 중… (${n}/${m})`; }});
     if(r.ok || r.error==='already voted'){
       localStorage.setItem(DONE_KEY(tableNo,'vote'), r.ok ? teams[sel].name : '이미 다른 팀');
       localStorage.setItem(DONE_KEY(tableNo,'vote')+'_at', Date.now());
@@ -349,7 +409,8 @@ function guestVote(body, tableNo, st){
                   : guestDone(body, '🗳 이미 투표한 테이블입니다', '한 테이블당 한 표입니다');
     }
     if(r.error==='closed'){ guestView=''; return guestDone(body, '⏰ 투표가 마감되었습니다', '결과 발표를 기다려 주세요'); }
-    if(r.error==='auth'){ localStorage.removeItem(PW_KEY(tableNo)); return tableGate(tableNo, '비밀번호를 다시 입력해 주세요'); }
+    if(r.error==='moved') return seatScreen(tableNo, tablePw(tableNo), 'kicked');
+  if(r.error==='auth'){ localStorage.removeItem(PW_KEY(tableNo)); return tableGate(tableNo, '비밀번호를 다시 입력해 주세요'); }
     btn.disabled = false; btn.textContent = '다시 보내기'; err.textContent = guestFail(r);
   });
 }
@@ -371,14 +432,15 @@ function guestQuiz(body, tableNo, q){
     if(q.type==='mc'){ if(sel==null){ err.textContent='보기를 먼저 골라 주세요'; return; } answer = sel; }
     else { answer = (document.getElementById('ta').value||'').trim(); if(!answer){ err.textContent='답을 입력해 주세요'; return; } }
     btn.disabled = true; btn.textContent = '보내는 중…';
-    const r = await call('quizAnswer', {table:tableNo, qid:q.id, answer, pw:tablePw(tableNo)}, {onRetry:(n,m)=>{ btn.textContent = `다시 보내는 중… (${n}/${m})`; }});
+    const r = await call('quizAnswer', {table:tableNo, qid:q.id, answer, pw:tablePw(tableNo), dev:devId()}, {onRetry:(n,m)=>{ btn.textContent = `다시 보내는 중… (${n}/${m})`; }});
     if(r.ok || r.error==='already'){
       localStorage.setItem(DONE_KEY(tableNo,'q_'+q.id), '1');
       localStorage.setItem(DONE_KEY(tableNo,'q_'+q.id)+'_at', Date.now()); guestView = '';
       return guestDone(body, r.ok ? '✅ 제출 완료!' : '✅ 이미 제출한 테이블입니다', '정답 공개를 기다려 주세요');
     }
     if(r.error==='closed' || r.error==='stale question'){ guestView=''; return guestDone(body, guestFail(r), '잠시만 기다려 주세요'); }
-    if(r.error==='auth'){ localStorage.removeItem(PW_KEY(tableNo)); return tableGate(tableNo, '비밀번호를 다시 입력해 주세요'); }
+    if(r.error==='moved') return seatScreen(tableNo, tablePw(tableNo), 'kicked');
+  if(r.error==='auth'){ localStorage.removeItem(PW_KEY(tableNo)); return tableGate(tableNo, '비밀번호를 다시 입력해 주세요'); }
     btn.disabled = false; btn.textContent = '다시 보내기'; err.textContent = guestFail(r);
   });
 }

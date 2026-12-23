@@ -126,7 +126,7 @@ async def main(b4):
         await shot(adm, '관리자 투표현황')
         r = await asyncio.gather(*[vote(n) for n in (38, 39, 40)], return_exceptions=True); await phones_have('투표 완료', '투표 완료')
         st = api('getState'); chk(st['voteCount'] == N, '서버에 40표', st['voteCount']); chk('avg' not in json.dumps(st), '투표 중 점수 비공개')
-        chk(api('vote', {'table': 5, 'pw': PWS[5], 'scores': '|'.join(['10'] * nt)}).get('error') == 'already voted', '같은 테이블 두 번째 투표 거절')
+        chk(api('vote', {'table': 5, 'pw': PWS[5], 'scores': '|'.join(['10'] * nt)}).get('error') in ('already voted', 'moved'), '같은 테이블 두 번째 투표 거절')
         await phones[7].reload(); await phones[7].wait_for_timeout(3000); chk('투표 완료' in await phones[7].inner_text('body'), '폰 새로고침해도 투표 완료 유지')
         await click('act-vote-toggle'); await phones_have('투표가 마감', '투표 마감')
 

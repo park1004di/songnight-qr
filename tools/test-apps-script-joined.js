@@ -25,7 +25,7 @@ function ok(n, c, x) { if (c) { pass++; console.log('  ✅ ' + n); } else { fail
 const PIN = '1226';
 sheet('tablepw').appendRow(['table', 'pw']); for (let n = 1; n <= 40; n++) sheet('tablepw').appendRow([n, String(1000 + n * 7)]);
 const PW = n => String(1000 + n * 7);
-ok('version v18-tables', call('version').version === 'v18-tables', call('version').version);
+ok('version v18-tables', call('version').version === 'v19-onephone', call('version').version);
 call('seedDemo', { pin: PIN });
 let st = call('getState');
 ok('처음엔 입장 기록 없음', Array.isArray(st.joinedTables) && st.joinedTables.length === 0, JSON.stringify(st.joinedTables));
