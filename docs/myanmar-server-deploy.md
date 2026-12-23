@@ -48,6 +48,10 @@ PORT=80 node server.js            # 포트 지정(nginx 등 다른 포트를 쓰
 | 파일 | `SN_PWS=/path/table-passwords.txt node server.js` (형식: `1\t8836`) |
 | 테스트 | `SN_SEED_MOCK_PWS=1 node server.js` (모의 서버용 공식 비밀번호) |
 
+확인: 브라우저에서 `http://<서버주소>:8787/api?action=listTablePws&pin=1226` 을 열면 40개가 나옵니다.
+**값이 `8836` 처럼 비밀번호 4자리만 보여야 정상입니다.** `1,8836` 처럼 번호와 붙어 보이면
+이전 버그로 저장된 상태이니 서버를 최신 묶음으로 다시 올리고 `data/state.json` 을 지운 뒤 재실행하세요.
+
 ## 4) 주소
 
 | 용도 | 주소 |
