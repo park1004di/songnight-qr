@@ -87,7 +87,7 @@ const DEFAULT_PIN = '1226';
 const MIRROR_VERSION = 'v8';
 /* 배포 확인 문자열 — 붙여넣기 후 ?action=version 으로 확인한다.
    v15-score(팀별 1~10점 채점) 와 구분되도록 'v15-reveal' 로 적는다. */
-const VERSION = 'v19-onephone';
+const VERSION = 'v20-manyticket';
 
 /* ---------- 응답 ---------- */
 function doGet(e) {
@@ -129,7 +129,8 @@ function doGet(e) {
       case 'revealReset': return json(withLock(() => revealReset(body)));        // 공개 처음부터(관리자 전용)
       case 'exportFinal': return json(withLock(() => exportFinal(body)));        // 결과 스냅숏 저장(관리자 전용·점수 포함 서류)
       case 'setGuests': return json(withLock(() => setGuests(body)));            // 초청 공연(단체·곡) 목록 저장
-      case 'setPrizes': return json(withLock(() => setPrizes(body)));            // 행운권 경품 목록 저장
+      case 'setPrizes': return json(withLock(() => setPrizes(body)));
+      case 'setTicketRange': return json(withLock(() => setTicketRange(body)));            // 행운권 경품 목록 저장
       case 'setTickets': return json(withLock(() => setTickets(body)));          // 행운권 번호 풀 저장
       case 'drawPrize': return json(withLock(() => drawPrize(body)));            // 경품당첨 번호 추첨(무작위)
       case 'setPrizeWinner': return json(withLock(() => setPrizeWinner(body)));  // 경품당첨 번호 직접 입력
@@ -900,7 +901,7 @@ function prizesNorm(arr) {
   for (let i = 0; i < arr.length && out.length < 300; i++) {
     const p = arr[i] || {};
     const name = String(p.name === undefined || p.name === null ? '' : p.name).replace(/[\r\n\t]+/g, ' ').trim().slice(0, 80);
-    const rawNum = (p.number === undefined || p.number === null || p.number === '') ? '' : String(p.number).replace(/[\r\n\t]+/g, ' ').trim().slice(0, 20);
+    const rawNum = (p.number === undefined || p.number === null || p.number === '') ? '' : String(p.number).replace(/[\r\n\t]+/g, ' ').trim().slice(0, 400);
     if (name || rawNum) out.push({ name: name, number: rawNum === '' ? null : rawNum });
   }
   return out;
@@ -913,7 +914,7 @@ function prizesOf(m) {
 function ticketsNorm(arr) {
   if (!Array.isArray(arr)) arr = [];
   const out = [];
-  for (let i = 0; i < arr.length && out.length < 3000; i++) {
+  for (let i = 0; i < arr.length && out.length < 20000; i++) {
     const t = String(arr[i] === undefined || arr[i] === null ? '' : arr[i]).replace(/[\r\n\t]+/g, ' ').trim().slice(0, 20);
     if (t !== '') out.push(t);
   }
@@ -965,20 +966,52 @@ function drawPrize(b) {
   const tickets = ticketsOf(m);
   const idx = Number(b.index);
   if (!isFinite(idx) || idx < 0 || idx >= prizes.length) return { ok: false, error: 'bad index' };
+  /* 이미 나온 번호(다른 경품 + 이 경품의 기존 번호)를 모두 '사용됨' 으로 본다.
+     당첨 번호가 여러 개일 수 있어 쉼표로 나뉜 문자열도 하나씩 쪼갠다. */
   const used = {};
-  for (let i = 0; i < prizes.length; i++) if (i !== idx && prizes[i].number !== null) used[prizes[i].number] = 1;
+  const markUsed = (v) => { String(v === null || v === undefined ? '' : v).split(',').forEach(x => { const k = x.trim(); if (k) used[k] = 1; }); };
+  for (let i = 0; i < prizes.length; i++) if (i !== idx && prizes[i].number !== null) markUsed(prizes[i].number);
+  const mine = {};
+  if (prizes[idx].number !== null && prizes[idx].number !== undefined) markUsed(prizes[idx].number);
   const free = [];
   for (let i = 0; i < tickets.length; i++) {
-    if (!used[tickets[i]] && (prizes[idx].number === null || prizes[idx].number !== tickets[i])) free.push(tickets[i]);
+    if (!used[tickets[i]] && !mine[tickets[i]]) free.push(tickets[i]);
   }
   if (!free.length) return { ok: false, error: 'no tickets' };
-  const pick = free[Math.floor(Math.random() * free.length)];
+  /* 몇 개를 뽑을까? (기본 1개, 화면의 'N개 뽑기' 와 같음) */
+  let want = Number(b.count);
+  if (!isFinite(want) || want < 1) want = 1;
+  if (want > free.length) want = free.length;
+  const picked = [];
+  while (picked.length < want) {
+    const t = free[Math.floor(Math.random() * free.length)];
+    if (picked.indexOf(t) >= 0) continue;
+    picked.push(t);
+  }
+  const pick = picked.join(',');
   prizes[idx].number = pick;
   m.prizes = JSON.stringify(prizes);
   m.lastDraw = JSON.stringify({ index: idx, number: pick, at: Date.now() });
   propSet('SN_STATE', JSON.stringify(m));
   refreshView();
   return { ok: true, number: pick, prizes: prizes, lastDraw: lastDrawOf(m) };
+}
+/* 관리자: 번호 범위를 서버에서 만들어 담기(수백~수천 개를 한 번에)
+   - 주소(query) 길이 제한에 걸리지 않게 서버가 직접 번호를 만든다. */
+function setTicketRange(b) {
+  ensureInit();
+  if (String(b.pin) !== String(getPinValue())) return { ok: false, error: 'auth' };
+  const from = Number(b.from), to = Number(b.to);
+  if (!isFinite(from) || !isFinite(to) || to < from) return { ok: false, error: 'bad range' };
+  let n = to - from + 1;
+  if (n > 20000) n = 20000;
+  const list = [];
+  for (let i = 0; i < n; i++) list.push(String(from + i));
+  const m = stateMap();
+  m.tickets = JSON.stringify(list);
+  propSet('SN_STATE', JSON.stringify(m));
+  refreshView();
+  return { ok: true, count: list.length, from: from, to: from + n - 1, tickets: list };
 }
 /* 관리자: 당첨번호 직접 입력(빈 값이면 해제) */
 function setPrizeWinner(b) {
