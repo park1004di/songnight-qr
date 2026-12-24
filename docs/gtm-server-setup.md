@@ -10,7 +10,7 @@ mkdir -p /opt/songnight && cd /opt/songnight
 unzip -o /root/songnight-gtm.zip
 bash setup.sh
 ```
-3. 마지막에 `{"ok":true,"version":"v19-onephone",...}` 가 나오면 끝. 브라우저로 https://songnight.gotomyanmar.com/?admin=1 확인.
+3. 마지막에 `{"ok":true,"version":"v20-manynums",...}` 가 나오면 끝. 브라우저로 https://songnight.gotomyanmar.com/?admin=1 확인.
 
 setup.sh 가 하는 일: pm2 `songnight`(포트 8095)로 서버 시작, Caddyfile 맨 끝에 `songnight.gotomyanmar.com` 한 덩어리 추가(검사 실패 시 자동 원복). 기존 gotomyanmar-prod(8080)·기존 Caddy 줄은 건드리지 않는다.
 

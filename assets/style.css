@@ -815,3 +815,20 @@ body.screen:has(.s-frame.credits)::before{display:none}
 .tc-row{display:flex;gap:8px;align-items:center}.tc-row input{width:90px;font:inherit;font-size:18px;padding:8px;border-radius:8px;border:1px solid var(--gold);background:rgba(255,255,255,.08);color:#fff;text-align:center}.tc-row .btn{width:auto;margin:0}
 .tc-row{flex-wrap:wrap}.tc-row label{display:flex;align-items:center;gap:4px;font-size:15px}
 .a-joined{margin:0 0 4px;font-size:15px}.a-joined b{color:var(--gold2)}.a-joined-list{font-size:13px;opacity:.8;word-break:keep-all}
+
+/* 당첨 번호 여러 개(4개 이상): 1~3줄로 나눠 크게. --c 한 줄 개수, --n 가장 긴 번호 글자 수 */
+.ev-congrats.sm{font-size:9.5vh}.ev-pzname.win.sm{font-size:6.4vh}.ev-pzname.win.sm.long{font-size:5vh}
+.ev-nums.many{--w:calc(88vw / var(--c));--f:min(var(--h), calc(var(--w) / (var(--n) * .62 + .75)));gap:1.6vh 0;width:88vw;max-width:88vw;margin-top:1.4vh}
+.ev-nums.many.l1{--h:14vh}.ev-nums.many.l2{--h:11.5vh}.ev-nums.many.l3{--h:8.6vh}
+.ev-nums.many span{box-sizing:border-box;width:calc(var(--w) - .8vw);margin:0 .4vw;padding:.16em 0;font-size:var(--f);text-align:center;border-width:.25vh;border-radius:1.4vh;font-variant-numeric:tabular-nums}
+.ev-nums.many small{display:none}
+.pz-row.many{grid-template-columns:8vh minmax(0,1fr) 60%}
+.pz-row.many .nm{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;word-break:keep-all;line-height:1.2}
+.pz-row.many .num{--b:min(47vw, 900px);display:flex;flex-wrap:wrap;justify-content:flex-start;white-space:nowrap;overflow:visible;font-size:min(4vh, calc(var(--b) / var(--c) / (var(--n) * .62 + .5)))}
+.pz-row.many .num b{width:calc(100% / var(--c));text-align:center;font-size:1em;line-height:1.2;font-variant-numeric:tabular-nums}
+.ev-ph-n.many{display:flex!important;flex-wrap:wrap;justify-content:center;gap:8px;font-size:24px!important;line-height:1.2!important}
+.ev-ph-n.many b{padding:4px 10px;border-radius:8px;border:1px solid var(--gold);min-width:2.4em;text-align:center}
+.pz-in input{width:210px}
+.pz-c-in:has(input){grid-template-columns:1fr auto auto}.pz-c-in input{grid-column:1/-1}
+.pz-item .nm small{overflow-wrap:anywhere}
+@media(max-width:700px){.pz-in input{width:100%;flex:1}}

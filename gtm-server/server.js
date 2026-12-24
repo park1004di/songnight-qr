@@ -154,7 +154,8 @@ function sendFile(req, res, file) {
   });
 }
 
-http.createServer((req, res) => {
+/* 경품·행운권 번호 목록은 주소에 실려 온다 → 기본 16KB 로는 모자라 넉넉히 받는다 */
+http.createServer({ maxHeaderSize: 512 * 1024 }, (req, res) => {
   let u;
   try { u = new URL(req.url, 'http://x'); } catch (e) { res.writeHead(400); return res.end(); }
   let p = u.pathname.replace(/^\/songnight(?=\/|$)/, '') || '/';   // 하위 경로(/songnight/)로 붙여도 동작

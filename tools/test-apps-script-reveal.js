@@ -52,8 +52,8 @@ const SCORE_WORDS = ['votePts', 'judgePts', '"avg"', '"voters"', '"judge"', '"to
 console.log('파일: ' + SRC);
 
 /* ---------- 0. 버전 ---------- */
-ok('배포 문자열 v15-reveal', call('version').version === 'v19-onephone', call('version').version);
-ok('selftest 버전 v15-reveal', call('selftest').version === 'v19-onephone', call('selftest').version);
+ok('배포 문자열 v15-reveal', call('version').version === 'v20-manynums', call('version').version);
+ok('selftest 버전 v15-reveal', call('selftest').version === 'v20-manynums', call('selftest').version);
 
 /* ---------- 1. 준비: 5팀 투표 + 심사 점수 ---------- */
 call('seedDemo', { pin: PIN });

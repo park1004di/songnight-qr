@@ -87,7 +87,7 @@ const DEFAULT_PIN = '1226';
 const MIRROR_VERSION = 'v8';
 /* 배포 확인 문자열 — 붙여넣기 후 ?action=version 으로 확인한다.
    v15-score(팀별 1~10점 채점) 와 구분되도록 'v15-reveal' 로 적는다. */
-const VERSION = 'v19-onephone';
+const VERSION = 'v20-manynums';
 
 /* ---------- 응답 ---------- */
 function doGet(e) {
@@ -900,7 +900,7 @@ function prizesNorm(arr) {
   for (let i = 0; i < arr.length && out.length < 300; i++) {
     const p = arr[i] || {};
     const name = String(p.name === undefined || p.name === null ? '' : p.name).replace(/[\r\n\t]+/g, ' ').trim().slice(0, 80);
-    const rawNum = (p.number === undefined || p.number === null || p.number === '') ? '' : String(p.number).replace(/[\r\n\t]+/g, ' ').trim().slice(0, 20);
+    const rawNum = (p.number === undefined || p.number === null || p.number === '') ? '' : String(p.number).replace(/[\r\n\t]+/g, ' ').trim().slice(0, 600);
     if (name || rawNum) out.push({ name: name, number: rawNum === '' ? null : rawNum });
   }
   return out;
@@ -925,7 +925,7 @@ function lastDrawOf(m) {
   try { d = JSON.parse(String((m && m.lastDraw) || 'null')); } catch (x) { d = null; }
   if (!d || typeof d !== 'object') return null;
   const idx = Number(d.index);
-  const num = (d.number === undefined || d.number === null || d.number === '') ? '' : String(d.number).trim().slice(0, 20);
+  const num = (d.number === undefined || d.number === null || d.number === '') ? '' : String(d.number).trim().slice(0, 600);
   if (!isFinite(idx) || num === '') return null;
   return { index: idx, number: num, at: Number(d.at || 0) };
 }
@@ -966,7 +966,7 @@ function drawPrize(b) {
   const idx = Number(b.index);
   if (!isFinite(idx) || idx < 0 || idx >= prizes.length) return { ok: false, error: 'bad index' };
   const used = {};
-  for (let i = 0; i < prizes.length; i++) if (i !== idx && prizes[i].number !== null) used[prizes[i].number] = 1;
+  for (let i = 0; i < prizes.length; i++) if (i !== idx && prizes[i].number !== null) String(prizes[i].number).split(/[\s,]+/).forEach(x => { if (x) used[x] = 1; });
   const free = [];
   for (let i = 0; i < tickets.length; i++) {
     if (!used[tickets[i]] && (prizes[idx].number === null || prizes[idx].number !== tickets[i])) free.push(tickets[i]);
@@ -988,7 +988,7 @@ function setPrizeWinner(b) {
   const prizes = prizesOf(m);
   const idx = Number(b.index);
   if (!isFinite(idx) || idx < 0 || idx >= prizes.length) return { ok: false, error: 'bad index' };
-  const raw = (b.number === undefined || b.number === null) ? '' : String(b.number).replace(/[\r\n\t]+/g, ' ').trim().slice(0, 20);
+  const raw = (b.number === undefined || b.number === null) ? '' : String(b.number).replace(/[\r\n\t]+/g, ' ').trim().slice(0, 600)   /* v20: 경품 하나에 번호 여러 개('12, 45, …') */;
   prizes[idx].number = raw === '' ? null : raw;
   m.prizes = JSON.stringify(prizes);
   m.lastDraw = raw === '' ? 'null' : JSON.stringify({ index: idx, number: raw, at: Date.now() });
