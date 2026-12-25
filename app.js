@@ -650,10 +650,19 @@ function adminMain(pin){
           <button class="btn ghost" data-act="showPws" data-testid="act-show-pws">비밀번호 목록 보기</button>
           <div id="pwList" class="pw-list"></div>
         </div>
-        <div class="tool danger">
-          <b>전체 초기화</b>
-          <p class="muted">모든 투표·답을 지우고 예시 팀·퀴즈로 되돌립니다. 되돌릴 수 없습니다.</p>
-          <button class="btn ghost" data-act="seed" data-testid="act-seed">초기화하기</button>
+        <div class="tool" data-testid="reset-tools">
+          <b>구간별 초기화 (진행 기록만 지우기)</b>
+          <p class="muted">팀 이름, 퀴즈 문제, 초청공연 목록, 경품 목록은 그대로 남습니다.</p>
+          <div class="rs-grid">${RESET_REC.map(resetBtn).join('')}</div>
+          <button class="btn" data-act="resetPart" data-part="records" data-testid="act-reset-records">🧹 진행 기록 모두 지우기 (행사 시작 전)</button>
+        </div>
+        <div class="tool danger" data-testid="reset-lists">
+          <b>목록 비우기 (처음부터 새로 적을 때만)</b>
+          <p class="muted">적어 둔 내용이 사라지고 되돌릴 수 없습니다. "비우기"라고 입력해야 지워집니다.</p>
+          <div class="rs-grid">${RESET_LIST.map(resetBtn).join('')}</div>
+          <details class="rs-demo"><summary>연습용으로 되돌리기</summary>
+            <p class="muted">모든 투표와 답을 지우고, <b>팀 이름과 퀴즈 문제를 연습용 예시로 바꿉니다.</b> 행사 준비가 끝난 뒤에는 누르지 마세요. 초청공연과 경품은 남습니다.</p>
+            <button class="btn ghost" data-act="seed" data-testid="act-seed">연습용 예시로 되돌리기</button></details>
         </div>
         <button class="btn ghost" data-act="logout" data-testid="act-logout">로그아웃</button>
       </details>
@@ -713,6 +722,37 @@ function btnBusy(btn){
     const b = h('span', {class:'badge '+(ok?'ok':'bad'), 'data-testid':'badge'}, ok?'✅':'⚠️');
     btn.appendChild(b); setTimeout(()=>b.remove(), 5000);
   };
+}
+/* 구간별 초기화(서버 v22 resetPart) */
+const RESET = {
+  song:['🎤 가왕전 초기화','투표와 심사 점수, 결과 공개 단계를 지웁니다.','팀 이름과 노래, 심사 비율, 부상 문구는 그대로 남습니다.'],
+  quiz:['❓ 퀴즈 답 초기화','테이블이 낸 답과 출제 표시를 지웁니다.','퀴즈 문제는 그대로 남습니다.'],
+  guests:['🎵 초청공연 초기화','지금 무대 표시를 풀고 처음 순서로 되돌립니다.','단체와 곡 목록은 그대로 남습니다.'],
+  prizes:['🎁 행운권 초기화','발표한 당첨 번호를 모두 지웁니다.','경품 목록은 그대로 남습니다.'],
+  joined:['📱 QR 입장 초기화','입장 기록과 로그인한 폰 기록을 지웁니다.','비밀번호와 QR은 그대로입니다.'],
+  records:['진행 기록 모두 지우기','투표, 심사 점수, 퀴즈 답, 당첨 번호, QR 입장 기록을 모두 지웁니다.','팀, 문제, 초청공연, 경품 목록은 그대로 남습니다.'],
+  questions:['퀴즈 문제 모두 비우기','퀴즈 문제와 제출한 답을 모두 지웁니다.',''],
+  guestlist:['초청공연 목록 비우기','적어 둔 단체와 곡을 모두 지웁니다.',''],
+  prizelist:['경품 목록 비우기','적어 둔 경품과 당첨 번호를 모두 지웁니다.','']
+};
+const RESET_REC = ['song','quiz','guests','prizes','joined'], RESET_LIST = ['questions','guestlist','prizelist'];
+function resetBtn(p){ return `<button class="btn ghost" data-act="resetPart" data-part="${p}" data-testid="act-reset-${p}">${RESET[p][0]}</button>`; }
+async function resetPart(t){
+  const p = t.dataset.part, R = RESET[p]; if(!R) return;
+  if(RESET_LIST.includes(p)){ if((prompt(`${R[1]} 되돌릴 수 없습니다. 계속하려면 "비우기"라고 입력하세요.`)||'').trim() !== '비우기'){ toast('비우기를 취소했습니다'); return; } }
+  else if(!confirm(`${R[0]}\n\n${R[1]}\n${R[2]}\n\n지울까요?`)) return;
+  const done = btnBusy(t), r = await call('resetPart', {pin:A.pin, part:p}); done(!!(r.ok && r.part));
+  if(!r.ok || !r.part){ toast('⚠️ 지우지 못했습니다: ' + (r.ok || r.error==='unknown action' ? '서버 업데이트(v22-reset)가 필요합니다' : errText(r)), true); return; }
+  const all = p==='records';
+  A.expect = null;
+  if(all || p==='quiz' || p==='questions'){ A.asked.clear(); sessionStorage.removeItem('sn_asked'); adminLoadQuestions(); }
+  if(all || p==='song') judgeLoad();
+  if(p==='guestlist'){ EV.gDirty = false; EV.gSig = ''; }
+  if(p==='prizelist') EV.pzDirty = false;
+  if(all || p==='prizes' || p==='prizelist'){ EV.listSig = ''; EV.curSig = ''; EV.curFor = ''; EV.pzTyping = false; }
+  const miss = document.getElementById('aMiss'); if(miss) miss.dataset.key = '';
+  toast(`✅ ${R[0].replace(/^[^가-힣A-Z]+/,'')} 완료`);
+  setTimeout(adminPoll, 200);
 }
 async function adminDo(btn, action, params, expect, okMsg, clearHl){
   const done = btnBusy(btn);
@@ -834,6 +874,7 @@ async function adminClick(e){
     if(A.st) adminMissing(A.st);
     toast(basis==='joined' ? '✅ 투표 현황을 QR로 입장한 테이블 기준으로 봅니다' : `✅ 투표 현황을 1~${n}번 테이블 기준으로 봅니다`); return;
   }
+  if(act==='resetPart') return resetPart(t);
   if(act==='clearJoined'){
     if(!confirm('QR 입장 기록을 모두 지울까요? 폰이 다시 화면을 열거나 투표·답을 내면 다시 기록됩니다.')) return;
     const done = btnBusy(t); const r = await call('clearJoined', {pin:A.pin}); done(!!r.ok);
@@ -850,7 +891,7 @@ async function adminClick(e){
     return;
   }
   if(act==='seed'){
-    const ans = prompt('모든 투표와 답이 지워집니다. 계속하려면 "초기화"라고 입력하세요.');
+    const ans = prompt('투표와 답이 모두 지워지고, 팀 이름과 퀴즈 문제가 연습용 예시로 바뀝니다. 계속하려면 "초기화"라고 입력하세요.');
     if(ans!=='초기화'){ toast('초기화를 취소했습니다'); return; }
     const r = await adminDo(t, 'seedDemo', {}, {mode:'idle', closed:true, highlightTeam:''}, '✅ 초기화했습니다');
     if(r.ok){

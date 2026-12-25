@@ -42,7 +42,7 @@ function ok(n, c, x) { if (c) { pass++; console.log('  ✅ ' + n); } else { fail
 const PIN = '1226';
 sheet('tablepw').appendRow(['table', 'pw']); for (let n = 1; n <= 40; n++) sheet('tablepw').appendRow([n, String(1000 + n * 7)]);
 console.log('파일: ' + SRC);
-ok('version v17-guests-raffle', call('version').version === 'v21-table44', call('version').version);
+ok('version v17-guests-raffle', call('version').version === 'v22-reset', call('version').version);
 
 /* ---------- 1. 초청 공연(단체 - 곡) ---------- */
 let st = call('getState');

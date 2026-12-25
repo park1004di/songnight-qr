@@ -842,3 +842,7 @@ body.screen:has(.s-frame.credits)::before{display:none}
 .pz-rep-in input{font:inherit;font-size:18px;font-weight:800;text-align:center;padding:8px;border-radius:8px;border:1px solid var(--gold);background:rgba(255,255,255,.08);color:#fff;min-width:0}.pz-rep-in .btn{margin:0;width:auto;padding:10px 16px}
 .ev-nums span.fr{background:linear-gradient(180deg,#fbe7a8,#d4af5e);color:var(--navy);border-color:#fff6d6;box-shadow:0 0 5vh rgba(255,215,130,.8)}.fr-t{color:var(--gold2)}.ev-nums span.fr small{color:#5a3d10}
 .ev-ph-n.many b.fr{background:var(--gold2);color:var(--navy)}
+
+/* 구간별 초기화 */
+.rs-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;margin:8px 0}.rs-grid .btn{margin:0;font-size:16px;padding:12px 8px}
+.rs-demo{margin-top:10px}.rs-demo summary{cursor:pointer;color:var(--cream);padding:6px 0;font-size:14px}

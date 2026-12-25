@@ -87,7 +87,7 @@ const DEFAULT_PIN = '1226';
 const MIRROR_VERSION = 'v8';
 /* 배포 확인 문자열 — 붙여넣기 후 ?action=version 으로 확인한다.
    v15-score(팀별 1~10점 채점) 와 구분되도록 'v15-reveal' 로 적는다. */
-const VERSION = 'v21-table44';
+const VERSION = 'v22-reset';
 
 /* ---------- 응답 ---------- */
 function doGet(e) {
@@ -115,6 +115,7 @@ function doGet(e) {
       case 'setTeams': return json(withLock(() => setTeams(body)));
       case 'seedDemo': return json(withLock(() => seedDemo(body)));
       case 'tableLogin': return json(tableLogin(body));
+      case 'resetPart': return json(withLock(() => resetPart(body)));            // v22: 구간별 초기화(관리자)
       case 'clearJoined': return json(withLock(() => clearJoined(body)));        // v18: QR 입장 기록 지우기(관리자)
       case 'listTablePws': return json(listTablePws(body));
       case 'listQuestions': return json(listQuestions(body));
@@ -1030,6 +1031,45 @@ function setPrizeWinner(b) {
   return { ok: true, number: prizes[idx].number, prizes: prizes, lastDraw: lastDrawOf(m) };
 }
 
+/* ★ v22: 구간별 초기화. 고른 구간만 지우고 나머지는 건드리지 않는다.
+   진행 기록만(목록은 유지): song(투표·심사 점수·공개 단계) quiz(제출한 답·출제 상태) guests(지금 무대 표시) prizes(당첨 번호)
+                            joined(QR 입장·로그인 폰) records(위 다섯 가지 모두)
+   목록까지 비움: questions(퀴즈 문제) guestlist(초청공연 목록) prizelist(경품 목록)
+   심사 비율·부상 문구, 팀·노래, 후원자 명단, 테이블 비밀번호, 행운권 번호 범위는 어느 경우에도 남는다.
+   스크린이 지우는 구간을 보여 주고 있을 때만 대기 화면으로 바꾼다. */
+function resetPart(b) {
+  ensureInit();
+  if (String(b.pin) !== String(getPinValue())) return { ok: false, error: 'auth' };
+  const part = String(b.part || '');
+  if (['song', 'quiz', 'guests', 'prizes', 'joined', 'records', 'questions', 'guestlist', 'prizelist'].indexOf(part) < 0) return { ok: false, error: 'bad part' };
+  const on = function () { return part === 'records' || Array.prototype.indexOf.call(arguments, part) >= 0; };
+  const m = stateMap();
+  const mode = String(m.mode || '').split('_')[0], hl = String(m.highlightTeam || '');
+  const evHl = /^(guest|prize|board):/.test(hl);
+  const leave = function (modes) { if (modes.indexOf(mode) >= 0) m.mode = 'idle_closed'; };
+  if (on('song')) {
+    const vs = sh('votes'); vs.clear(); vs.appendRow(VOTE_HEAD);
+    propSetJson('SN_MIRROR_V', { v: MIRROR_VERSION, tables: {}, count: 0 });
+    m.judge = '[]'; m.revealStep = 0; if (!evHl) m.highlightTeam = '';
+    leave(['vote', 'result', 'winner', 'songmain']);
+  }
+  if (on('quiz', 'questions')) {
+    const qa = sh('quiz'); if (qa.getLastRow() > 1) qa.deleteRows(2, qa.getLastRow() - 1);
+    propSetJson('SN_MIRROR_Q', { v: MIRROR_VERSION, qid: '', items: [] });
+    m.question = ''; leave(['quiz', 'quizmain']);
+  }
+  if (part === 'questions') { const qs = sh('questions'); qs.clear(); qs.appendRow(['id', 'idx', 'type', 'text', 'options', 'answer', 'answerText']); }
+  if (on('guests', 'guestlist')) { if (/^guest:/.test(hl)) m.highlightTeam = ''; leave(['guests']); }
+  if (part === 'guestlist') m.guests = '[]';
+  if (on('prizes', 'prizelist')) {
+    m.prizes = JSON.stringify(part === 'prizelist' ? [] : prizesOf(m).map(function (p) { return { name: p.name, number: null }; }));
+    m.lastDraw = ''; if (/^(prize|board):/.test(hl)) m.highlightTeam = ''; leave(['prizes']);
+  }
+  propSet('SN_STATE', JSON.stringify(m));
+  if (on('joined')) { seatClear(); props().setProperty('SN_JOINED', JSON.stringify({ tables: {} })); }
+  refreshView();
+  return { ok: true, part: part, mode: String(m.mode || '') };
+}
 function seedDemo(b) {
   ensureInit();
   if (String(b.pin) !== String(getPinValue())) return { ok: false, error: 'auth' };
