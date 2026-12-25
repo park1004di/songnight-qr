@@ -213,7 +213,7 @@ function tableGate(tableNo, msg){
 }
 
 async function attendee(tableNo){
-  if(!(tableNo>=1 && tableNo<=40)){ card('<p class="lead">테이블 번호가 올바르지 않습니다.<br>QR코드를 다시 스캔해 주세요.</p>'); return; }
+  if(!(tableNo>=1 && tableNo<=TABLE_MAX)){ card('<p class="lead">테이블 번호가 올바르지 않습니다.<br>QR코드를 다시 스캔해 주세요.</p>'); return; }
   const urlPw = qs.get('pw');
   const saved = tablePw(tableNo), pw = saved || (/^\d{4}$/.test(urlPw||'') ? urlPw : '');
   if(pw){
@@ -639,10 +639,10 @@ function adminMain(pin){
           <div class="tc-row">
             <label><input type="radio" name="tbasis" value="joined" data-testid="table-basis-joined"> QR로 입장한 테이블만</label>
             <label><input type="radio" name="tbasis" value="count" data-testid="table-basis-count"> 1번부터</label>
-            <input type="number" id="tableCountIn" min="1" max="40" inputmode="numeric" data-testid="table-count-input">번까지
+            <input type="number" id="tableCountIn" min="1" max="44" inputmode="numeric" data-testid="table-count-input">번까지
             <button class="btn ghost" data-act="saveTableCount" data-testid="act-save-table-count">저장</button></div>
           <p class="muted" id="tableBasisInfo" data-testid="table-basis-info"></p>
-          <p class="muted">'QR로 입장한 테이블만'(기본)은 폰으로 QR을 연 테이블만 세어서 "투표한 테이블 n / 입장한 수"와 '아직 투표하지 않은 테이블'을 보여 줍니다. 비어 있는 테이블은 목록에 나오지 않습니다. 직접 정하려면 '1번부터 ○번까지'를 고르고 저장하세요. QR은 40개 그대로 씁니다. 이 설정은 이 기기에 저장됩니다.</p>
+          <p class="muted">'QR로 입장한 테이블만'(기본)은 폰으로 QR을 연 테이블만 세어서 "투표한 테이블 n / 입장한 수"와 '아직 투표하지 않은 테이블'을 보여 줍니다. 비어 있는 테이블은 목록에 나오지 않습니다. 직접 정하려면 '1번부터 ○번까지'를 고르고 저장하세요. QR은 44개 그대로 씁니다. 이 설정은 이 기기에 저장됩니다.</p>
           <button class="btn ghost" data-act="clearJoined" data-testid="act-clear-joined">QR 입장 기록 지우기 (행사 시작 전 시험 기록 정리)</button>
         </div>
         <div class="tool">
@@ -1335,13 +1335,13 @@ async function qeClick(b){
    2초마다 상태를 받아, 화면 종류가 바뀔 때만 뼈대를 새로 만들고 나머지는 숫자·글자만 바꾼다. */
 const SCREEN_POLL_MS = 2000;
 const S = { kind:'', key:'', busy:false, lastOk:0, pzPage:1, pzTimer:0, pzPrev:null, pzPrevNames:[], pzPrevHl:'', pzHlSeen:'', pzSt:null, pzKeys:false };
-/* 오늘 쓰는 테이블 수: 관리자 '⚙ 준비 도구'에서 정한다(1~40, 기본 40). 이 관리자 기기에 저장.
+/* 오늘 쓰는 테이블 수: 관리자 '⚙ 준비 도구'에서 정한다(1~44, 기본 40). 이 관리자 기기에 저장.
    투표 현황(n / 테이블 수)과 '아직 투표하지 않은 테이블' 목록만 이 값을 따른다.
-   QR·비밀번호 40개는 그대로라, 줄인 뒤 남는 번호로 들어와도 투표·답 제출은 정상 처리된다. */
-const TABLE_MAX = 40;
+   QR·비밀번호 44개는 그대로라, 줄인 뒤 남는 번호로 들어와도 투표·답 제출은 정상 처리된다. */
+const TABLE_MAX = 44, TABLE_DEFAULT = 40;
 /* 기준: 'joined' = QR로 입장한 테이블(서버 v18, 기본), 'count' = 1~N번 직접 지정 */
 function tableBasis(){ return localStorage.getItem('sn_table_basis')==='count' ? 'count' : 'joined'; }
-function tableCountManual(){ const n = parseInt(localStorage.getItem('sn_table_count')||'', 10); return n>=1 && n<=TABLE_MAX ? n : TABLE_MAX; }
+function tableCountManual(){ const n = parseInt(localStorage.getItem('sn_table_count')||'', 10); return n>=1 && n<=TABLE_MAX ? n : TABLE_DEFAULT; }
 function joinedList(st){ return Array.isArray(st && st.joinedTables) ? st.joinedTables.map(Number).filter(n=>n>=1) : null; }
 /* 투표 현황에 쓸 '오늘 테이블' 번호 목록 */
 function activeTables(st){
@@ -1612,7 +1612,7 @@ function screenAnswers(q, answers, fast){
   box.hidden = !on;
   if(!on){ box.innerHTML = ''; return; }
   const n = list.length;
-  const cols = n<=5 ? n : n<=18 ? 6 : 8;   // 1~5개 한 줄, 18개까지 6열(3줄), 40개까지 8열(5줄)
+  const cols = n<=5 ? n : n<=18 ? 6 : n<=40 ? 8 : 9;   // 1~5개 한 줄, 18개까지 6열(3줄), 40개까지 8열(5줄)
   const rows = Math.ceil(n/cols);
   let fastRank = 0, right = 0;
   const cards = list.map((x,i)=>{
@@ -1902,7 +1902,7 @@ async function creditsPlay(btn, act){
      'guest:3'  초청공연 4번째 줄  /  'prize:5'  경품 6번째(추첨 전이면 긴장 화면, 번호가 붙으면 축하 화면)
      'board:2'  행운권 당첨자 모아보기 2쪽  /  ''  (초청공연 전체 목록 · 당첨자 모아보기 1쪽)
    가왕전 팀 이름과는 겹치지 않으므로 다른 화면의 '지금 무대' 표시에 영향이 없다(다른 화면으로 넘어가면 강조는 풀린다). */
-const EV_ACTS = new Set(['gAdd','gDel','gSave','gShow','gList','gPrev','gNext','pzSave','pzTickets','pzShow','pzDraw','pzSet','pzClear','pzNext','pzBoard','pzPagePrev','pzPageNext','pzCurDraw','pzCurSet','pzEdit']);
+const EV_ACTS = new Set(['pzAbsent','pzReplace','gAdd','gDel','gSave','gShow','gList','gPrev','gNext','pzSave','pzTickets','pzShow','pzDraw','pzSet','pzClear','pzNext','pzBoard','pzPagePrev','pzPageNext','pzCurDraw','pzCurSet','pzEdit']);
 const PZ_PER_PAGE = 10, PZ_AUTO_MS = 20000, G_MIN = 3, G_MAX = 30;
 function evHl(st){ const m = /^(guest|prize|board):(\d+)$/.exec(String(st && st.highlightTeam || '')); return m ? {k:m[1], i:+m[2]} : null; }
 function evGuests(st){ return Array.isArray(st && st.guests) ? st.guests.filter(g=>g && (g.group || g.song)).map(g=>({group:String(g.group||''), song:String(g.song||'')})) : []; }
@@ -1913,6 +1913,12 @@ function guestLine(g){ return g.group && g.song ? `${g.group} - ${g.song}` : (g.
 /* 당첨 번호 칸에 '12, 45' 처럼 여러 장을 적을 수 있다 → 화면에서는 번호마다 따로 크게 */
 function pzNums(n){ return String(n||'').split(/[\s,，、/.·]+/).map(x=>x.trim()).filter(Boolean); }
 const PZ_NUM_MAX = 60;
+/* 안 나온 번호 대신 새로 뽑은 번호(서버 v21 lastDraw.fresh) — 그 경품의 번호가 전부 새것이면 강조하지 않는다 */
+function pzFreshNums(st, i){
+  const L = st && st.lastDraw, all = pzNums((evPrizes(st)[i]||{}).number);
+  if(!L || +L.index!==i || !Array.isArray(L.fresh)) return [];
+  const f = all.filter(x=>L.fresh.includes(x)); return f.length < all.length ? f : [];
+}
 function pzShort(n){ const a = pzNums(n); return a.length > 3 ? `${a.slice(0,3).join(', ')} 외 ${a.length-3}개` : a.join(', '); }
 /* 번호를 1~3줄로 나눈다. 글자 크기는 줄 수(높이)와 한 줄에 들어갈 글자 수(너비) 중 작은 쪽에 맞춘다. */
 function pzGrid(nums, one, two){
@@ -1958,7 +1964,7 @@ function evPrizePhone(body, st){
   const won = P.map((x,i)=>Object.assign({i}, x)).filter(x=>x.number);
   const list = won.length ? `<div class="ev-ph-list" data-testid="phone-prize-list"><b>지금까지 당첨 번호 (${won.length})</b>${won.map(x=>`<div><span>${esc(x.name)}</span><em>${esc(x.number)}</em></div>`).join('')}</div>` : '';
   let head;
-  if(p && p.number) head = `<div class="done ev-ph win" data-testid="guest-done">🎉 축하합니다!<span class="ev-ph-s">${esc(p.name)}</span><span class="ev-ph-n${pzNums(p.number).length > 3 ? ' many' : ''}" data-testid="phone-prize-number">${pzNums(p.number).length > 3 ? pzNums(p.number).map(x=>`<b>${esc(x)}</b>`).join('') : esc(p.number)}</span><span class="ev-ph-t">내 행운권 번호를 확인해 주세요</span></div>`;
+  if(p && p.number) head = `<div class="done ev-ph win" data-testid="guest-done">🎉 축하합니다!<span class="ev-ph-s">${esc(p.name)}</span><span class="ev-ph-n${pzNums(p.number).length > 3 ? ' many' : ''}" data-testid="phone-prize-number">${pzNums(p.number).length > 3 ? pzNums(p.number).map(x=>`<b${pzFreshNums(st, h.i).includes(x) ? ' class="fr"' : ''}>${esc(x)}</b>`).join('') : esc(p.number)}</span><span class="ev-ph-t">내 행운권 번호를 확인해 주세요</span></div>`;
   else if(p) head = `<div class="done ev-ph" data-testid="guest-done">🎁 행운권 추첨<span class="ev-ph-t">이번 경품</span><span class="ev-ph-g" data-testid="phone-prize-name">${esc(p.name)}</span><span class="ev-ph-t">행운권을 손에 들고 기다려 주세요</span></div>`;
   else head = `<div class="done ev-ph" data-testid="guest-done">🎁 행운권 추첨<span class="ev-ph-t">당첨 번호는 스크린과 아래 목록에서 확인하세요</span></div>`;
   body.innerHTML = head + list;
@@ -1995,15 +2001,15 @@ function prizeScreenHtml(st){
   const p = h && h.k==='prize' ? P[h.i] : null;
   if(p && p.number){
     const nums = pzNums(p.number), n = nums.length;
-    const g = pzGrid(nums, 5, 12), many = n > 3;
+    const g = pzGrid(nums, 5, 12), many = n > 3, fr = pzFreshNums(st, h.i);
     const sz = n<=1 ? ' n1' : n<=3 ? ' n3' : ' many l' + g.lines;
     return `<div class="w-rays ev-rays"></div>${evConfetti(46)}
       <p class="s-kicker ev-z">${EVENT_KICKER} · 행운권 추첨</p>
       <h1 class="ev-z ev-congrats${many ? ' sm' : ''}" data-testid="screen-congrats">축하합니다!</h1>${ORN}
       ${many ? '' : '<div class="ev-z ev-pzlabel">경품</div>'}
       <div class="ev-z ev-pzname win${many ? ' sm' : ''}${p.name.length > 18 ? ' long' : ''}" data-testid="screen-prize-name">${esc(p.name)}</div>
-      ${many ? `<div class="ev-z ev-pzlabel" data-testid="screen-prize-count">행운권 당첨 번호 · ${n}명</div>` : ''}
-      <div class="ev-z ev-nums${sz}" style="--c:${g.cols};--n:${g.len}" data-testid="screen-prize-number">${nums.map(x=>`<span><small>행운권</small>${esc(x)}<small>번</small></span>`).join('')}</div>`;
+      ${many ? `<div class="ev-z ev-pzlabel" data-testid="screen-prize-count">행운권 당첨 번호 · ${n}명${fr.length ? ` · <b class="fr-t">새 당첨 번호 ${fr.length}개</b>` : ''}</div>` : fr.length ? `<div class="ev-z ev-pzlabel"><b class="fr-t">새 당첨 번호 ${esc(fr.join(', '))}</b></div>` : ''}
+      <div class="ev-z ev-nums${sz}" style="--c:${g.cols};--n:${g.len}" data-testid="screen-prize-number">${nums.map(x=>`<span${fr.includes(x) ? ' class="fr"' : ''}><small>행운권</small>${esc(x)}<small>번</small></span>`).join('')}</div>`;
   }
   if(p){
     return `<div class="w-rays ev-rays slow"></div><div class="w-dust">${dust}</div>
@@ -2190,7 +2196,7 @@ function evRender(st){
   }
   /* 지금 스크린에 나오는 경품(크게) */
   const csig = lsig + '|' + st.mode + '|' + (st.highlightTeam||'');
-  if(csig !== EV.curSig && document.activeElement.id!=='pzCurNum'){
+  if(csig !== EV.curSig && !['pzCurNum','pzRepNum'].includes(document.activeElement.id)){
     EV.curSig = csig;
     const box = document.getElementById('pzCur'), p = P[cur];
     if(p) box.innerHTML = `<div class="pz-c-h">지금 스크린 · 경품 ${cur+1}번</div><div class="pz-c-n" data-testid="prize-current-name">${esc(p.name)}</div>
@@ -2198,7 +2204,12 @@ function evRender(st){
       <div class="pz-c-in"><input id="pzCurNum" maxlength="600" placeholder="당첨 번호 (여러 개면 쉼표로: 10, 20, 30)" value="${esc(p.number||'')}" data-testid="prize-current-num">
         <button type="button" class="btn" data-act="pzCurSet" data-testid="act-prize-announce">🎉 당첨 발표</button>
         <button type="button" class="btn ghost" data-act="pzCurDraw" data-testid="act-prize-current-draw" ${T.length ? '' : 'disabled'}>🎲 무작위</button>
-        ${p.number ? `<button type="button" class="btn ghost pz-cancel" data-act="pzClear" data-i="${cur}" data-testid="act-prize-current-clear">↩️ 당첨 취소</button>` : ''}</div>`;
+        ${p.number ? `<button type="button" class="btn ghost pz-cancel" data-act="pzClear" data-i="${cur}" data-testid="act-prize-current-clear">↩️ 당첨 취소</button>` : ''}</div>
+      ${p.number ? `<div class="pz-rep" data-testid="prize-replace"><b>🙋 안 나온 분이 있을 때</b>
+        <p>① 안 나온 번호를 누르고 ② 새로 뽑은 번호를 적은 뒤 ③ 다시 발표를 누르세요. 나머지 당첨 번호는 그대로 남습니다.</p>
+        <div class="pz-chips">${pzNums(p.number).map(x=>`<button type="button" class="pz-chip" data-act="pzAbsent" data-n="${esc(x)}" data-testid="absent-${esc(x)}">${esc(x)}</button>`).join('')}</div>
+        <div class="pz-rep-in"><input id="pzRepNum" maxlength="300" placeholder="새로 뽑은 번호 (여러 개면 쉼표)" data-testid="replace-num">
+          <button type="button" class="btn" data-act="pzReplace" data-testid="act-prize-replace">🔄 다시 발표</button></div></div>` : ''}`;
     else box.innerHTML = `<div class="pz-c-h">${on ? (h && h.k==='board' ? `지금 스크린 · 당첨자 모아보기 ${h.i}쪽` : '지금 스크린 · 당첨자 모아보기') : '행운권 화면이 아직 스크린에 없습니다'}</div><div class="pz-c-s">아래 목록에서 경품의 '📺 띄우기'를 누르면 스크린에 "행운권 추첨 · 경품" 화면이 나옵니다</div>`;
   }
 }
@@ -2300,6 +2311,32 @@ async function evClick(t, act){
     if(pg > pages) pg = 1; if(pg < 1) pg = pages;
     return evShow(t, 'prizes', 'board:' + pg, `✅ 당첨자 모아보기 ${pg} / ${pages} 페이지`);
   }
+  if(act==='pzAbsent'){ t.classList.toggle('off'); return; }
+  if(act==='pzReplace'){
+    if(evNeedNew()) return;
+    const i = curI; if(!(i >= 0) || !P[i] || !P[i].number) return;
+    const old = pzNums(P[i].number), gone = [...document.querySelectorAll('#pzCur .pz-chip.off')].map(e=>e.dataset.n).filter(x=>old.includes(x));
+    const add = [...new Set(pzNums(document.getElementById('pzRepNum').value))];
+    if(!gone.length && !add.length){ toast('안 나온 번호를 먼저 눌러 주세요', true); return; }
+    const keep = old.filter(x=>!gone.includes(x));
+    const again = add.filter(x=>old.includes(x));
+    if(again.length){ toast(`⚠️ ${again.join(', ')}번은 이 경품에서 이미 나온 번호입니다. 새 번호를 적어 주세요`, true); return; }
+    const dup = add.filter(n=>P.some((x,k)=>k!==i && pzNums(x.number).includes(n)));
+    if(dup.length && !confirm(`${dup.join(', ')}번은 이미 다른 경품에 당첨된 번호입니다. 그래도 발표할까요?`)) return;
+    const T = evTickets(st), out = T.length ? add.filter(n=>!T.includes(n)) : [];
+    if(out.length && !confirm(`${out.join(', ')}번은 저장한 행운권 번호 범위에 없습니다. 그래도 발표할까요?`)) return;
+    if(gone.length!==add.length && !confirm(!add.length ? `${gone.join(', ')}번을 빼기만 할까요? 새 번호는 나중에 같은 칸에 적어 추가할 수 있습니다.`
+      : `뺄 번호는 ${gone.length}개, 새 번호는 ${add.length}개입니다. 이대로 발표하면 당첨 번호가 모두 ${keep.length+add.length}개가 됩니다. 계속할까요?`)) return;
+    /* 새 번호는 빠진 번호가 있던 자리에 넣는다 */
+    const q = add.slice(), next = old.map(x=>gone.includes(x) ? q.shift() : x).filter(Boolean).concat(q);
+    if(next.length > PZ_NUM_MAX){ toast(`⚠️ 경품 하나에 번호는 ${PZ_NUM_MAX}개까지입니다`, true); return; }
+    const done = btnBusy(t), r = await call('setPrizeWinner', {pin:A.pin, index:i, number:next.join(', '), fresh:add.join(',')});
+    const ok = r.ok && Array.isArray(r.prizes); done(ok);
+    if(!ok){ toast('⚠️ 바꾸지 못했습니다: ' + errText(r) + ' — 다시 눌러 주세요', true); return; }
+    if(A.st){ A.st.prizes = r.prizes; A.st.lastDraw = r.lastDraw; } EV.listSig = ''; EV.curSig = '';
+    if(document.activeElement && document.activeElement.id==='pzRepNum') document.activeElement.blur();
+    return evShow(null, 'prizes', 'prize:' + i, add.length ? `🔄 다시 발표: ${add.join(', ')}번` : `${gone.join(', ')}번을 뺐습니다`);
+  }
   if(act==='pzSet' || act==='pzCurSet' || act==='pzClear'){
     if(evNeedNew()) return;
     const i = act==='pzCurSet' ? curI : +t.dataset.i;
@@ -2379,7 +2416,7 @@ function autoUpdate(){
       <p class="lead">테이블에 놓인 QR코드를 스캔해 주세요.</p>
       <input class="pin" id="t" inputmode="numeric" placeholder="테이블 번호" data-testid="home-table">
       <button class="btn" id="tgo">이동</button>`);
-    const go = ()=>{ const n = +document.getElementById('t').value; if(n>=1 && n<=40) location.search = '?table='+n; };
+    const go = ()=>{ const n = +document.getElementById('t').value; if(n>=1 && n<=TABLE_MAX) location.search = '?table='+n; };
     document.getElementById('tgo').addEventListener('click', go);
     document.getElementById('t').addEventListener('keydown', e=>{ if(e.key==='Enter') go(); });
   }

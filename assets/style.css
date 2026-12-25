@@ -832,3 +832,13 @@ body.screen:has(.s-frame.credits)::before{display:none}
 .pz-c-in:has(input){grid-template-columns:1fr auto auto}.pz-c-in input{grid-column:1/-1}
 .pz-item .nm small{overflow-wrap:anywhere}
 @media(max-width:700px){.pz-in input{width:100%;flex:1}}
+
+/* 안 나온 번호 바꾸기(관리자) · 새로 뽑은 번호 강조(스크린·폰) */
+.pz-rep{margin-top:12px;padding-top:10px;border-top:1px dashed rgba(212,175,94,.5)}.pz-rep b{color:var(--gold2)}.pz-rep p{margin:4px 0 8px;font-size:14px;color:var(--cream);word-break:keep-all}
+.pz-chips{display:flex;flex-wrap:wrap;gap:8px}
+.pz-chip{font:inherit;font-size:18px;font-weight:800;min-width:58px;padding:9px 12px;border-radius:8px;border:1.5px solid var(--gold);background:rgba(255,255,255,.08);color:#fff;cursor:pointer}
+.pz-chip.off{background:#7d2230;border-color:#ff9c9c;color:#ffd0d0;text-decoration:line-through}
+.pz-rep-in{display:grid;grid-template-columns:1fr auto;gap:6px;margin-top:10px}
+.pz-rep-in input{font:inherit;font-size:18px;font-weight:800;text-align:center;padding:8px;border-radius:8px;border:1px solid var(--gold);background:rgba(255,255,255,.08);color:#fff;min-width:0}.pz-rep-in .btn{margin:0;width:auto;padding:10px 16px}
+.ev-nums span.fr{background:linear-gradient(180deg,#fbe7a8,#d4af5e);color:var(--navy);border-color:#fff6d6;box-shadow:0 0 5vh rgba(255,215,130,.8)}.fr-t{color:var(--gold2)}.ev-nums span.fr small{color:#5a3d10}
+.ev-ph-n.many b.fr{background:var(--gold2);color:var(--navy)}

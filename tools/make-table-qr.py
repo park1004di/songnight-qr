@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""테이블별 QR 스티커 인쇄본 생성 (A4, 10개씩 4장 = 40테이블)
+"""테이블별 QR 스티커 인쇄본 생성 (A4, 한 장에 10개, 기본 1~44번)
 
 각 스티커에 담기는 것:
   - 큰 테이블 번호
@@ -17,7 +17,8 @@ import argparse, io, json, os, re, sys, urllib.parse, urllib.request
 BASE = 'https://park1004di.github.io/songnight-qr/'
 API = ('https://script.google.com/macros/s/'
        'AKfycbwx_appi5DMa-pJ_s-Zu-lSpWpxsOiYxPaXG1qOsUqRrWn3mr0lAe2098vgJ67CDavHjg/exec')
-TABLES = 40
+TABLES = 44
+FIRST = 1
 PER_PAGE = 10
 EVENT = '2026 미얀마 한인회 송년회 · 가왕전 · 퀴즈'
 
@@ -47,7 +48,7 @@ def qr_svg(url, box=12, border=3):
 
 def build_html(pws, title_suffix='', base=None):
     pages = []
-    for start in range(1, TABLES + 1, PER_PAGE):
+    for start in range(FIRST, TABLES + 1, PER_PAGE):
         cards = []
         for n in range(start, min(start + PER_PAGE, TABLES + 1)):
             pw = pws[n]
@@ -63,10 +64,10 @@ def build_html(pws, title_suffix='', base=None):
         <div class="qr">{qr_svg(url)}</div>
         <div class="foot">{EVENT}</div>
       </div>""")
-        first = start == 1
+        first = start == FIRST
         head = f"""<header><h1>{EVENT} — 테이블별 QR</h1>
           <p>QR 을 스캔하면 이 테이블로 바로 들어갑니다 · 스캔이 안 되면 <b>비밀번호</b> 를 직접 입력하세요</p>
-          <p class="sheetno">/{(start - 1) // PER_PAGE + 1}장 · {start}~{min(start + PER_PAGE - 1, TABLES)}번 테이블</p></header>""" if first else f"""<header class="sub"><h1>테이블별 QR</h1><p class="sheetno">/{(start - 1) // PER_PAGE + 1}장 · {start}~{min(start + PER_PAGE - 1, TABLES)}번 테이블</p></header>"""
+          <p class="sheetno">{(start - FIRST) // PER_PAGE + 1}장 · {start}~{min(start + PER_PAGE - 1, TABLES)}번 테이블</p></header>""" if first else f"""<header class="sub"><h1>테이블별 QR</h1><p class="sheetno">{(start - FIRST) // PER_PAGE + 1}장 · {start}~{min(start + PER_PAGE - 1, TABLES)}번 테이블</p></header>"""
         pages.append(f'<section class="page">{head}<div class="grid">{"".join(cards)}</div></section>')
     return f"""<!doctype html>
 <html lang="ko"><head><meta charset="utf-8"><title>테이블별 QR {title_suffix}</title>
@@ -101,14 +102,17 @@ def build_html(pws, title_suffix='', base=None):
 
 
 def main():
-    global BASE
+    global BASE, FIRST, TABLES
     ap = argparse.ArgumentParser()
     ap.add_argument('--pws', help='비밀번호 JSON(테이블번호:비밀번호) 또는 docs/table-passwords.txt 경로')
     ap.add_argument('--pin', default='1226', help='실서버에서 가져올 때 관리자 PIN')
     ap.add_argument('--outdir', default='/tmp/opencode/qr')
     ap.add_argument('--base', default=BASE,
                     help='QR 에 들어갈 사이트 주소(미러 주소로 바꿀 때 사용). 예: https://script.google.com/macros/s/ID/exec')
+    ap.add_argument('--first', type=int, default=FIRST)
+    ap.add_argument('--last', type=int, default=TABLES)
     args = ap.parse_args()
+    FIRST, TABLES = args.first, args.last
     BASE = args.base if args.base.endswith('/') else args.base + '/'
 
     if args.pws and args.pws.endswith('.json'):
@@ -117,7 +121,7 @@ def main():
         pws = pws_from_file(args.pws)
     else:
         pws = pws_from_live(args.pin)
-    missing = [n for n in range(1, TABLES + 1) if n not in pws]
+    missing = [n for n in range(FIRST, TABLES + 1) if n not in pws]
     if missing:
         print('비밀번호 없음:', missing, file=sys.stderr); sys.exit(1)
 
@@ -132,7 +136,7 @@ def main():
         pg = b.new_page()
         pg.goto('file://' + hp)
         pg.wait_for_timeout(800)
-        pdf = os.path.join(args.outdir, '테이블별QR-1~40.pdf')
+        pdf = os.path.join(args.outdir, f'테이블별 QR {FIRST}~{TABLES} 고투미얀마.pdf')
         pg.pdf(path=pdf, format='A4', print_background=True,
                margin={'top': '8mm', 'bottom': '8mm', 'left': '8mm', 'right': '8mm'})
         # 페이지별 PNG 미리보기는 pdftoppm 으로 (정확한 페이지 단위)

@@ -122,6 +122,21 @@ if (fresh) {
   console.log('새 데이터 파일을 만들었습니다:', DATA);
 }
 
+/* ---------- 업데이트: seed.json 에 새로 생긴 테이블(41~44번)의 비밀번호만 보탠다. 이미 있는 비밀번호·데이터는 건드리지 않는다 ---------- */
+(function addNewTables() {
+  let seed = null;
+  try { seed = JSON.parse(fs.readFileSync(path.join(ROOT, 'seed.json'), 'utf8')); } catch (e) { return; }
+  G.ensureInit();
+  const rows = (store.sheets.tablepw || []).map(r => String(r[0]).trim());
+  const m = G.mirrorPw(); if (!m.pws) m.pws = {};
+  let added = 0;
+  (seed.pws || []).forEach(([n, p]) => {
+    const k = String(n);
+    if (rows.indexOf(k) < 0) { sheet('tablepw').appendRow([n, String(p)]); if (m.pws[k] === undefined) m.pws[k] = String(p); added++; }
+  });
+  if (added) { G.propSetJson('SN_MIRROR_PW', m); dirty = true; save(); console.log('테이블 ' + added + '개를 추가했습니다'); }
+})();
+
 /* ---------- 정적 파일 ---------- */
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.jpg': 'image/jpeg', '.png': 'image/png', '.gif': 'image/gif', '.mp4': 'video/mp4', '.svg': 'image/svg+xml', '.json': 'application/json' };
