@@ -244,6 +244,25 @@ vm.createContext(env);
 /* 비밀번호 준비(정정 포함)를 백엔드 코드 로드보다 먼저 해야 한다 —
    백엔드가 비밀번호 목록을 로드 시점에 한 번 읽어 캐시하기 때문. */
 seedPasswords();
+/* 표 비밀번호 보강: docs/table-passwords.txt(또는 SN_EXTRA_PWS)에 있는 번호가 시트에 없으면 채운다.
+   → 행사 당일 41~44번 같은 새 테이블을 추가할 때 사용. */
+try {
+  const extraFile = process.env.SN_EXTRA_PWS || path.join(__dirname, '..', '..', 'docs', 'table-passwords.txt');
+  if (fs.existsSync(extraFile)) {
+    const sh = tablePwSheet();
+    const rows = sh.getDataRange().getValues();
+    const have = {};
+    rows.forEach(r => { const k = String(r[0]).trim(); if (k) have[k] = 1; });
+    let added = 0;
+    fs.readFileSync(extraFile, 'utf8').split(/\r?\n/).forEach(line => {
+      const m = line.match(/(\d{1,2})\D{1,3}(\d{4})/);
+      if (!m) return;
+      if (have[m[1]]) return;
+      sh.appendRow([m[1], m[2]]); have[m[1]] = 1; added++;
+    });
+    if (added) { saveNow(); console.log('표 비밀번호 ' + added + '개 보강'); }
+  }
+} catch (e) { console.log('표 비밀번호 보강 실패(무시):', e.message); }
 vm.runInContext(backendCode, env, { filename: BACKEND_FILE });
 console.log('백엔드 로드:', path.basename(BACKEND_FILE), '· 데이터 폴더:', DATA_DIR);
 

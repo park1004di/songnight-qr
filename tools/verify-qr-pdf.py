@@ -37,14 +37,16 @@ def main():
     ap.add_argument('--expect-host', help='QR 에 들어갈 주소(예: songnight.gotomyanmar.com)')
     ap.add_argument('--pws', default=os.path.join(ROOT, 'docs', 'table-passwords.txt'))
     ap.add_argument('--tables', type=int, default=40)
+    ap.add_argument('--expect', help='이 번호들만 검사(쉼표 구분). 예: 41,42,43,44')
     a = ap.parse_args()
 
     found = decode(a.pdf)
     ok = True
     print('해독된 QR: %d개' % len(found))
-    if len(found) != a.tables:
-        print('!! %d개여야 합니다' % a.tables); ok = False
-    missing = [n for n in range(1, a.tables + 1) if n not in found]
+    want = [int(x) for x in a.expect.split(',') if x.strip()] if a.expect else list(range(1, a.tables + 1))
+    if sorted(found.keys()) != sorted(want):
+        print('!! %s 여야 합니다' % (a.expect or ('1~%d' % a.tables))); ok = False
+    missing = [n for n in want if n not in found]
     if missing:
         print('!! 해독 안 된 테이블:', missing); ok = False
     hosts = sorted(set(u.split('?')[0] for u, _ in found.values()))

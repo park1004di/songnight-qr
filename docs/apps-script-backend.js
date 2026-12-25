@@ -87,7 +87,7 @@ const DEFAULT_PIN = '1226';
 const MIRROR_VERSION = 'v8';
 /* 배포 확인 문자열 — 붙여넣기 후 ?action=version 으로 확인한다.
    v15-score(팀별 1~10점 채점) 와 구분되도록 'v15-reveal' 로 적는다. */
-const VERSION = 'v20-manyticket';
+const VERSION = 'v21-table44';
 
 /* ---------- 응답 ---------- */
 function doGet(e) {
@@ -134,6 +134,7 @@ function doGet(e) {
       case 'setTickets': return json(withLock(() => setTickets(body)));          // 행운권 번호 풀 저장
       case 'drawPrize': return json(withLock(() => drawPrize(body)));            // 경품당첨 번호 추첨(무작위)
       case 'setPrizeWinner': return json(withLock(() => setPrizeWinner(body)));  // 경품당첨 번호 직접 입력
+      case 'setTablePw': return json(withLock(() => setTablePw(body)));            // 표 비밀번호 지정·수정(관리자)
       case 'setCredits': return json(withLock(() => setCredits(body)));          // 후원자 영상(엔딩 크레딧) 목록 저장
       case 'getCredits': return json(getCredits(body));                          // 관리자 전용: 저장한 원문
       case 'version': return json(versionInfo());   // 배포 확인용 표기
@@ -1022,6 +1023,30 @@ function setPrizeWinner(b) {
   const idx = Number(b.index);
   if (!isFinite(idx) || idx < 0 || idx >= prizes.length) return { ok: false, error: 'bad index' };
   const raw = (b.number === undefined || b.number === null) ? '' : String(b.number).replace(/[\r\n\t]+/g, ' ').trim().slice(0, 600);
+  /* v21: append=1 → 기존 당첨 번호에 덧붙이기(빠진 사람 추가). 중복·다른 경품 당첨 번호는 걸러 낸다. */
+  if (String(b.append) === '1' || String(b.append) === 'true') {
+    const used = {};
+    for (let i = 0; i < prizes.length; i++) {
+      if (i === idx || prizes[i].number === null || prizes[i].number === undefined) continue;
+      String(prizes[i].number).split(/[\s,，、]+/).forEach(x => { const k = x.trim(); if (k) used[k] = 1; });
+    }
+    const have = {};
+    const list = [];
+    const push = (x) => {
+      const k = String(x === null || x === undefined ? '' : x).trim();
+      if (!k || have[k] || used[k]) return;
+      have[k] = 1; list.push(k);
+    };
+    String(prizes[idx].number === null || prizes[idx].number === undefined ? '' : prizes[idx].number).split(/[\s,，、]+/).forEach(push);
+    String(raw).split(/[\s,，、]+/).forEach(push);
+    const merged = list.join(',').slice(0, 600);
+    prizes[idx].number = merged === '' ? null : merged;
+    m.prizes = JSON.stringify(prizes);
+    m.lastDraw = prizes[idx].number === null ? 'null' : JSON.stringify({ index: idx, number: prizes[idx].number, at: Date.now() });
+    propSet('SN_STATE', JSON.stringify(m));
+    refreshView();
+    return { ok: true, number: prizes[idx].number, prizes: prizes, lastDraw: lastDrawOf(m) };
+  }
   prizes[idx].number = raw === '' ? null : raw;
   m.prizes = JSON.stringify(prizes);
   m.lastDraw = raw === '' ? 'null' : JSON.stringify({ index: idx, number: raw, at: Date.now() });
@@ -1157,6 +1182,30 @@ function seatTake(table, dev, force) {
   return { ok: true, seat: j.tables[k].s, changed: true };
 }
 function seatClear() { props().setProperty('SN_SEAT', JSON.stringify({ tables: {} })); }
+/* 관리자: 표 비밀번호 지정·수정(41번 이상 테이블 추가 등)
+   - 시트에 직접 쓰지 않고 상태(SN_STATE.tablePw override)에 저장 → 서버 구현(shim)에 의존하지 않는다. */
+function tablePwOverride(m) {
+  if (!m) return {};
+  try { const o = JSON.parse(String(m.tablePw || '{}')); return (o && typeof o === 'object') ? o : {}; } catch (x) { return {}; }
+}
+function setTablePw(b) {
+  ensureInit();
+  if (String(b.pin) !== String(getPinValue())) return { ok: false, error: 'auth' };
+  const n = String(b.table === undefined || b.table === null ? '' : b.table).trim();
+  const pw = String(b.pw === undefined || b.pw === null ? '' : b.pw).trim();
+  if (!/^\d{1,2}$/.test(n) || Number(n) < 1) return { ok: false, error: 'bad table' };
+  if (!/^\d{3,6}$/.test(pw)) return { ok: false, error: 'bad pw' };
+  const m = stateMap();
+  const ov = tablePwOverride(m);
+  ov[n] = pw;
+  m.tablePw = JSON.stringify(ov);
+  propSet('SN_STATE', JSON.stringify(m));
+  /* 캐시된 미러도 고쳐서 다음 로그인에서 새 번호가 바로 먹히게 한다 */
+  const mp = mirrorPw();
+  if (mp.pws) { mp.pws[n] = pw; propSetJson('SN_MIRROR_PW', mp); }
+  refreshView();
+  return { ok: true, table: n, pw: pw };
+}
 function clearJoined(b) {
   if (String(b.pin) === String(getPinValue())) seatClear();
   if (String(b.pin) !== String(getPinValue())) return { ok: false, error: 'auth' };
@@ -1177,6 +1226,11 @@ function tableLoginCheck(b) {
   ensureInit();
   const t = String(b.table).trim();
   const pw = String(b.pw).trim();
+  /* 관리자가 지정한 표 비밀번호(41번 이상 등)를 가장 먼저 본다 */
+  try {
+    const ov = tablePwOverride(stateMap());
+    if (ov[t] !== undefined) return { ok: ov[t] === pw };
+  } catch (x) {}
   const m = mirrorPw();
   if (!m.pws) m.pws = {};
   if (m.pws[t] !== undefined) return { ok: m.pws[t] === pw };
@@ -1210,9 +1264,15 @@ function listTablePws(b) {
       propSetJson('SN_MIRROR_PW', m);
     } catch (x) {}
   }
+  /* 관리자가 지정한 번호까지 합쳐서 보여준다(41번 이상 표의 비밀번호 확인용) */
+  let ov = {};
+  try { ov = tablePwOverride(stateMap()); } catch (x) {}
+  const all = {};
+  Object.keys(m.pws || {}).forEach(k => { all[k] = String(m.pws[k]); });
+  Object.keys(ov || {}).forEach(k => { all[k] = String(ov[k]); });
   return {
     ok: true,
-    pws: Object.keys(m.pws || {}).map(k => [Number(k), String(m.pws[k])]).sort((a, b) => a[0] - b[0])
+    pws: Object.keys(all).map(k => [Number(k), all[k]]).sort((a, b) => a[0] - b[0])
   };
 }
 function highlightTeam(b) {

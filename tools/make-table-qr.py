@@ -14,16 +14,15 @@
 """
 import argparse, io, json, os, re, sys, urllib.parse, urllib.request
 
-BASE = 'https://park1004di.github.io/songnight-qr/'
-API = ('https://script.google.com/macros/s/'
-       'AKfycbwx_appi5DMa-pJ_s-Zu-lSpWpxsOiYxPaXG1qOsUqRrWn3mr0lAe2098vgJ67CDavHjg/exec')
+BASE = 'https://songnight.gotomyanmar.com/'
+API = 'https://songnight.gotomyanmar.com/api'
 TABLES = 40
 PER_PAGE = 10
 EVENT = '2026 미얀마 한인회 송년회 · 가왕전 · 퀴즈'
 
 
-def pws_from_live(pin):
-    u = API + '?' + urllib.parse.urlencode({'action': 'listTablePws', 'pin': pin})
+def pws_from_live(pin, api=None):
+    u = (api or API) + '?' + urllib.parse.urlencode({'action': 'listTablePws', 'pin': pin})
     d = json.loads(urllib.request.urlopen(u, timeout=30).read())
     return {int(n): str(p) for n, p in d['pws']}
 
@@ -45,11 +44,13 @@ def qr_svg(url, box=12, border=3):
     return svg.replace('<?xml version="1.0" standalone="yes"?>', '').strip()
 
 
-def build_html(pws, title_suffix='', base=None):
+def build_html(pws, title_suffix='', base=None, tables=None, only=None):
+    tables = tables or TABLES
+    nums = list(only) if only else list(range(1, tables + 1))
     pages = []
-    for start in range(1, TABLES + 1, PER_PAGE):
+    for start in range(1, tables + 1, PER_PAGE):
         cards = []
-        for n in range(start, min(start + PER_PAGE, TABLES + 1)):
+        for n in [x for x in nums if start <= x <= min(start + PER_PAGE - 1, tables)]:
             pw = pws[n]
             url = f'{(base or BASE)}?table={n}&pw={pw}'
             cards.append(f"""
@@ -63,10 +64,12 @@ def build_html(pws, title_suffix='', base=None):
         <div class="qr">{qr_svg(url)}</div>
         <div class="foot">{EVENT}</div>
       </div>""")
-        first = start == 1
+        first = (len(cards) > 0 and start == min(nums))
         head = f"""<header><h1>{EVENT} — 테이블별 QR</h1>
           <p>QR 을 스캔하면 이 테이블로 바로 들어갑니다 · 스캔이 안 되면 <b>비밀번호</b> 를 직접 입력하세요</p>
-          <p class="sheetno">/{(start - 1) // PER_PAGE + 1}장 · {start}~{min(start + PER_PAGE - 1, TABLES)}번 테이블</p></header>""" if first else f"""<header class="sub"><h1>테이블별 QR</h1><p class="sheetno">/{(start - 1) // PER_PAGE + 1}장 · {start}~{min(start + PER_PAGE - 1, TABLES)}번 테이블</p></header>"""
+          <p class="sheetno">/{(start - 1) // PER_PAGE + 1}장 · {min(nums)}~{max(nums)}번 테이블</p></header>""" if first else f"""<header class="sub"><h1>테이블별 QR</h1><p class="sheetno">/{(start - 1) // PER_PAGE + 1}장 · {min(nums)}~{max(nums)}번 테이블</p></header>"""
+        if not cards:
+            continue
         pages.append(f'<section class="page">{head}<div class="grid">{"".join(cards)}</div></section>')
     return f"""<!doctype html>
 <html lang="ko"><head><meta charset="utf-8"><title>테이블별 QR {title_suffix}</title>
@@ -108,7 +111,13 @@ def main():
     ap.add_argument('--outdir', default='/tmp/opencode/qr')
     ap.add_argument('--base', default=BASE,
                     help='QR 에 들어갈 사이트 주소(미러 주소로 바꿀 때 사용). 예: https://script.google.com/macros/s/ID/exec')
+    ap.add_argument('--tables', type=int, default=TABLES, help='테이블 수(기본 40)')
+    ap.add_argument('--only', help='이 번호들만 만들기(쉼표 구분). 예: 41,42,43,44')
+    ap.add_argument('--api', default=API, help='비밀번호를 가져올 서버 API 주소')
     args = ap.parse_args()
+    only = [int(x) for x in args.only.split(',') if x.strip()] if args.only else None
+    if only:
+        args.tables = max(args.tables, max(only))   # 지정한 번호까지 포함
     BASE = args.base if args.base.endswith('/') else args.base + '/'
 
     if args.pws and args.pws.endswith('.json'):
@@ -116,13 +125,14 @@ def main():
     elif args.pws:
         pws = pws_from_file(args.pws)
     else:
-        pws = pws_from_live(args.pin)
-    missing = [n for n in range(1, TABLES + 1) if n not in pws]
+        pws = pws_from_live(args.pin, args.api)
+    need = only if only else list(range(1, args.tables + 1))
+    missing = [n for n in need if n not in pws]
     if missing:
         print('비밀번호 없음:', missing, file=sys.stderr); sys.exit(1)
 
     os.makedirs(args.outdir, exist_ok=True)
-    html = build_html(pws, base=BASE)
+    html = build_html(pws, base=BASE, tables=args.tables, only=only)
     hp = os.path.join(args.outdir, 'table-qr.html')
     open(hp, 'w', encoding='utf-8').write(html)
 
@@ -132,7 +142,8 @@ def main():
         pg = b.new_page()
         pg.goto('file://' + hp)
         pg.wait_for_timeout(800)
-        pdf = os.path.join(args.outdir, '테이블별QR-1~40.pdf')
+        name = ('테이블별QR-%d~%d.pdf' % (min(need), max(need))) if only else ('테이블별QR-1~%d.pdf' % args.tables)
+        pdf = os.path.join(args.outdir, name)
         pg.pdf(path=pdf, format='A4', print_background=True,
                margin={'top': '8mm', 'bottom': '8mm', 'left': '8mm', 'right': '8mm'})
         # 페이지별 PNG 미리보기는 pdftoppm 으로 (정확한 페이지 단위)

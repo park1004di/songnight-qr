@@ -213,7 +213,7 @@ function tableGate(tableNo, msg){
 }
 
 async function attendee(tableNo){
-  if(!(tableNo>=1 && tableNo<=40)){ card('<p class="lead">테이블 번호가 올바르지 않습니다.<br>QR코드를 다시 스캔해 주세요.</p>'); return; }
+  if(!(tableNo>=1 && tableNo<=50)){ card('<p class="lead">테이블 번호가 올바르지 않습니다.<br>QR코드를 다시 스캔해 주세요.</p>'); return; }
   const urlPw = qs.get('pw');
   const saved = tablePw(tableNo), pw = saved || (/^\d{4}$/.test(urlPw||'') ? urlPw : '');
   if(pw){
@@ -533,7 +533,7 @@ function adminMain(pin){
         <div class="team-grid" id="teamGrid" data-testid="team-grid"></div>
         <div class="a-voted" data-testid="vote-status">
           <p class="a-joined" data-testid="joined-status">📱 QR로 입장한 테이블: <b id="aJoinedN" data-testid="joined-count">0</b>곳 <span id="aJoinedList" class="a-joined-list" data-testid="joined-list"></span></p>
-          <p class="a-count">투표한 테이블: <b id="aVoteCount" data-testid="vote-count">0</b> / <span id="aTableCount" data-testid="vote-table-count">40</span></p>
+          <p class="a-count">투표한 테이블: <b id="aVoteCount" data-testid="vote-count">0</b> / <span id="aTableCount" data-testid="vote-table-count">${tableCountManual()}</span></p>
           <p class="a-miss-h">아직 투표하지 않은 테이블 <span id="aMissN" data-testid="vote-missing-count"></span></p>
           <div class="a-miss" id="aMiss" data-testid="vote-missing"></div>
           <p class="pane-help" id="aVoteHelp">득표수는 투표 중에는 보이지 않고, 최종 결과 화면을 띄울 때 스크린에 공개됩니다.</p>
@@ -639,7 +639,7 @@ function adminMain(pin){
           <div class="tc-row">
             <label><input type="radio" name="tbasis" value="joined" data-testid="table-basis-joined"> QR로 입장한 테이블만</label>
             <label><input type="radio" name="tbasis" value="count" data-testid="table-basis-count"> 1번부터</label>
-            <input type="number" id="tableCountIn" min="1" max="40" inputmode="numeric" data-testid="table-count-input">번까지
+            <input type="number" id="tableCountIn" min="1" max="50" inputmode="numeric" data-testid="table-count-input">번까지
             <button class="btn ghost" data-act="saveTableCount" data-testid="act-save-table-count">저장</button></div>
           <p class="muted" id="tableBasisInfo" data-testid="table-basis-info"></p>
           <p class="muted">'QR로 입장한 테이블만'(기본)은 폰으로 QR을 연 테이블만 세어서 "투표한 테이블 n / 입장한 수"와 '아직 투표하지 않은 테이블'을 보여 줍니다. 비어 있는 테이블은 목록에 나오지 않습니다. 직접 정하려면 '1번부터 ○번까지'를 고르고 저장하세요. QR은 40개 그대로 씁니다. 이 설정은 이 기기에 저장됩니다.</p>
@@ -1338,7 +1338,7 @@ const S = { kind:'', key:'', busy:false, lastOk:0, pzPage:1, pzTimer:0, pzPrev:n
 /* 오늘 쓰는 테이블 수: 관리자 '⚙ 준비 도구'에서 정한다(1~40, 기본 40). 이 관리자 기기에 저장.
    투표 현황(n / 테이블 수)과 '아직 투표하지 않은 테이블' 목록만 이 값을 따른다.
    QR·비밀번호 40개는 그대로라, 줄인 뒤 남는 번호로 들어와도 투표·답 제출은 정상 처리된다. */
-const TABLE_MAX = 40;
+const TABLE_MAX = 50;
 /* 기준: 'joined' = QR로 입장한 테이블(서버 v18, 기본), 'count' = 1~N번 직접 지정 */
 function tableBasis(){ return localStorage.getItem('sn_table_basis')==='count' ? 'count' : 'joined'; }
 function tableCountManual(){ const n = parseInt(localStorage.getItem('sn_table_count')||'', 10); return n>=1 && n<=TABLE_MAX ? n : TABLE_MAX; }
@@ -1902,7 +1902,7 @@ async function creditsPlay(btn, act){
      'guest:3'  초청공연 4번째 줄  /  'prize:5'  경품 6번째(추첨 전이면 긴장 화면, 번호가 붙으면 축하 화면)
      'board:2'  행운권 당첨자 모아보기 2쪽  /  ''  (초청공연 전체 목록 · 당첨자 모아보기 1쪽)
    가왕전 팀 이름과는 겹치지 않으므로 다른 화면의 '지금 무대' 표시에 영향이 없다(다른 화면으로 넘어가면 강조는 풀린다). */
-const EV_ACTS = new Set(['gAdd','gDel','gSave','gShow','gList','gPrev','gNext','pzSave','pzTickets','pzShow','pzDraw','pzSet','pzClear','pzNext','pzBoard','pzPagePrev','pzPageNext','pzCurDraw','pzCurSet','pzEdit']);
+const EV_ACTS = new Set(['gAdd','gDel','gSave','gShow','gList','gPrev','gNext','pzSave','pzTickets','pzShow','pzDraw','pzSet','pzClear','pzNext','pzBoard','pzPagePrev','pzPageNext','pzCurDraw','pzCurSet','pzAdd','pzCurAdd','pzEdit']);
 const PZ_PER_PAGE = 10, PZ_AUTO_MS = 20000, G_MIN = 3, G_MAX = 30;
 function evHl(st){ const m = /^(guest|prize|board):(\d+)$/.exec(String(st && st.highlightTeam || '')); return m ? {k:m[1], i:+m[2]} : null; }
 function evGuests(st){ return Array.isArray(st && st.guests) ? st.guests.filter(g=>g && (g.group || g.song)).map(g=>({group:String(g.group||''), song:String(g.song||'')})) : []; }
@@ -2162,7 +2162,7 @@ function evRender(st){
       <div class="pz-item${x.number ? ' done' : ''}${i===cur ? ' live' : ''}" data-testid="prize-row-${i+1}">
         <span class="no">${i+1}</span><span class="nm">${esc(x.name)}${x.number ? `<small data-testid="prize-row-number-${i+1}">당첨 ${esc(x.number)}</small>` : ''}</span>
         <button type="button" class="btn ghost" data-act="pzShow" data-i="${i}" data-testid="act-prize-show-${i+1}">${i===cur ? '📺 나오는 중' : '📺 띄우기'}</button>
-        <span class="pz-in"><input data-pzn="${i}" inputmode="numeric" maxlength="40" placeholder="번호" value="${esc(x.number||'')}" data-testid="prize-num-${i+1}"><button type="button" class="btn ghost" data-act="pzSet" data-i="${i}" data-testid="act-prize-set-${i+1}">발표</button></span>
+        <span class="pz-in"><input data-pzn="${i}" inputmode="numeric" maxlength="40" placeholder="번호" value="${esc(x.number||'')}" data-testid="prize-num-${i+1}"><button type="button" class="btn ghost" data-act="pzSet" data-i="${i}" data-testid="act-prize-set-${i+1}">발표</button><button type="button" class="btn ghost" data-act="pzAdd" data-i="${i}" data-testid="act-prize-add-${i+1}" title="이미 당첨한 번호는 그대로 두고 빠진 사람만 더하기">＋추가</button></span>
         <button type="button" class="btn ghost" data-act="pzDraw" data-i="${i}" data-testid="act-prize-draw-${i+1}" title="안 뽑힌 번호 중 무작위" ${T.length ? '' : 'disabled'}>🎲</button>
         ${x.number ? `<button type="button" class="btn ghost pz-cancel" data-act="pzClear" data-i="${i}" data-testid="act-prize-clear-${i+1}" title="당첨 번호를 지우고 다시 추첨">↩️ 취소</button>` : ''}
       </div>`).join('') : '<p class="muted">경품이 없습니다 — 아래 "✏️ 경품 목록 고치기"에서 적고 저장하세요</p>';
@@ -2177,7 +2177,7 @@ function evRender(st){
       <div class="pz-c-s">${p.number ? `🎉 축하 화면 · 당첨 <b>${esc(p.number)}</b>` : '추첨 전 (긴장 화면)'}</div>
       <div class="pz-c-in"><input id="pzCurNum" inputmode="numeric" maxlength="40" placeholder="당첨 번호 (여러 장이면 쉼표)" value="${esc(p.number||'')}" data-testid="prize-current-num">
         <button type="button" class="btn" data-act="pzCurSet" data-testid="act-prize-announce">🎉 당첨 발표</button>
-        <button type="button" class="btn ghost" data-act="pzCurDraw" data-testid="act-prize-current-draw" ${T.length ? '' : 'disabled'}>🎲 무작위</button>
+        <button type="button" class="btn ghost" data-act="pzCurDraw" data-testid="act-prize-current-draw" ${T.length ? '' : 'disabled'}>🎲 무작위</button><button type="button" class="btn ghost" data-act="pzCurAdd" data-testid="act-prize-current-add" title="이미 당첨한 번호는 그대로 두고 빠진 사람만 더하기">＋추가</button>
         ${p.number ? `<button type="button" class="btn ghost pz-cancel" data-act="pzClear" data-i="${cur}" data-testid="act-prize-current-clear">↩️ 당첨 취소</button>` : ''}</div>`;
     else box.innerHTML = `<div class="pz-c-h">${on ? (h && h.k==='board' ? `지금 스크린 · 당첨자 모아보기 ${h.i}쪽` : '지금 스크린 · 당첨자 모아보기') : '행운권 화면이 아직 스크린에 없습니다'}</div><div class="pz-c-s">아래 목록에서 경품의 '📺 띄우기'를 누르면 스크린에 "행운권 추첨 · 경품" 화면이 나옵니다</div>`;
   }
@@ -2280,9 +2280,10 @@ async function evClick(t, act){
     if(pg > pages) pg = 1; if(pg < 1) pg = pages;
     return evShow(t, 'prizes', 'board:' + pg, `✅ 당첨자 모아보기 ${pg} / ${pages} 페이지`);
   }
-  if(act==='pzSet' || act==='pzCurSet' || act==='pzClear'){
+  if(act==='pzSet' || act==='pzCurSet' || act==='pzClear' || act==='pzAdd' || act==='pzCurAdd'){
     if(evNeedNew()) return;
-    const i = act==='pzCurSet' ? curI : +t.dataset.i;
+    const isAdd = (act==='pzAdd' || act==='pzCurAdd');   /* v21: 추가(이어붙이기) */
+    const i = (act==='pzCurSet' || act==='pzCurAdd') ? curI : +t.dataset.i;
     if(!(i >= 0) || !P[i]) return;
     const inp = act==='pzCurSet' ? document.getElementById('pzCurNum') : document.querySelector(`input[data-pzn="${i}"]`);
     const num = act==='pzClear' ? '' : (inp ? inp.value : '').replace(/[，、]/g, ',').replace(/\s*,\s*/g, ', ').trim();
@@ -2297,7 +2298,7 @@ async function evClick(t, act){
     else if(!confirm(`${P[i].name} 의 당첨 번호(${P[i].number}번)를 취소할까요?\n취소하면 이 경품은 다시 추첨 전 화면으로 돌아갑니다.`)) return;
     EV.pzTyping = false;
     const done = btnBusy(t);
-    let r = await call('setPrizeWinner', {pin:A.pin, index:i, number:num});
+    let r = await call('setPrizeWinner', {pin:A.pin, index:i, number:num, append:isAdd?1:0});
     const ok = r.ok && Array.isArray(r.prizes); done(ok);
     if(!ok){ toast('⚠️ 발표하지 못했습니다: ' + (r.ok ? '서버 업데이트가 필요합니다' : errText(r)), true); return; }
     if(A.st) A.st.prizes = r.prizes; EV.listSig = ''; EV.curSig = '';
@@ -2352,7 +2353,7 @@ function autoUpdate(){
       <p class="lead">테이블에 놓인 QR코드를 스캔해 주세요.</p>
       <input class="pin" id="t" inputmode="numeric" placeholder="테이블 번호" data-testid="home-table">
       <button class="btn" id="tgo">이동</button>`);
-    const go = ()=>{ const n = +document.getElementById('t').value; if(n>=1 && n<=40) location.search = '?table='+n; };
+    const go = ()=>{ const n = +document.getElementById('t').value; if(n>=1 && n<=50) location.search = '?table='+n; };
     document.getElementById('tgo').addEventListener('click', go);
     document.getElementById('t').addEventListener('keydown', e=>{ if(e.key==='Enter') go(); });
   }
