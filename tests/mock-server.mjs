@@ -17,7 +17,7 @@ function seed(){
   votes=[]; quiz=[]; J={scores:[],vw:50,prize:''}; CR={saved:CR?CR.saved:null,loop:false,startedAt:0};   // 명단(saved)은 초기화해도 유지 — 실서버 v16 과 같게
   questions=[['q1',1,'mc','미얀마의 옛 수도는 양곤 — 현재 수도는 어디인가요?','양곤|만달레이|바간|네피도',3,'네피도 — 현재 미얀마의 수도예요. 한때 수도였던 곳은 양곤입니다.'],['q2',2,'mc','한국의 설날에 먹는 대표 음식은?','떡국|김치찌개|삼계탕|팥죽',0,'떡국'],['q3',3,'dt','미얀마어로 "감사합니다"는?','','체주팅바데','체주팅바데'],['q4',4,'mc','"밍갈라바"의 뜻은?','안녕하세요|감사합니다|죄송합니다|잘자요',0,'안녕하세요'],['q5',5,'dt','대상 상품은?','','항공권','대한항공 왕복 항공권'],['q6',6,'dt','한국과 미얀마의 시차는?','','2시간 30분','2시간 30분'],['q7',7,'mc','송년회 호텔 이름은?','세던나|롯데호텔|챠트리움|인야호텔',1,'롯데호텔']];
 }
-seed(); pws={}; for(let n=1;n<=40;n++) pws[n]=String(1000+n*7);
+seed(); pws={}; for(let n=1;n<=44;n++) pws[n]=String(1000+n*7);
 const Q=r=>({id:r[0],idx:r[1],type:r[2],text:r[3],options:String(r[4]).split('|'),answer:r[5],answerText:String(r[6]||r[5])});
 const auth=b=>String(b.pin)===S.pin;
 let qSeq=1, failNext='', failLeft=0, oldServer=false;
@@ -65,7 +65,7 @@ function guestsNorm(arr){ arr=jsonArr(arr); if(!Array.isArray(arr))arr=[]; const
 function prizesNorm(arr){ arr=jsonArr(arr); if(!Array.isArray(arr))arr=[]; const out=[];
   for(let i=0;i<arr.length&&out.length<300;i++){ const p=arr[i]||{};
     const name=String(p.name??'').replace(/[\r\n\t]+/g,' ').trim().slice(0,80);
-    const raw=(p.number===undefined||p.number===null||p.number==='')?'':String(p.number).replace(/[\r\n\t]+/g,' ').trim().slice(0,20);
+    const raw=(p.number===undefined||p.number===null||p.number==='')?'':String(p.number).replace(/[\r\n\t]+/g,' ').trim().slice(0,600);
     if(name||raw) out.push({name,number:raw===''?null:raw}); } return out; }
 function ticketsNorm(arr){ arr=jsonArr(arr); if(!Array.isArray(arr))arr=[]; const out=[];
   for(let i=0;i<arr.length&&out.length<3000;i++){ const t=String(arr[i]??'').replace(/[\r\n\t]+/g,' ').trim().slice(0,20);
@@ -97,7 +97,17 @@ function act(a,b){
       return{ok:true,number:pick,prizes:S.prizes,lastDraw:S.lastDraw}; }
     case 'setPrizeWinner': { if(!auth(b))return{ok:false,error:'auth'}; const idx=Number(b.index);
       if(!isFinite(idx)||idx<0||idx>=S.prizes.length) return{ok:false,error:'bad index'};
-      const raw=(b.number===undefined||b.number===null)?'':String(b.number).replace(/[\r\n\t]+/g,' ').trim().slice(0,20);
+      const raw=(b.number===undefined||b.number===null)?'':String(b.number).replace(/[\r\n\t]+/g,' ').trim().slice(0,600);
+      if(b.append==='1'||b.append==='true'){
+        const used={}; S.prizes.forEach((p,i)=>{ if(i!==idx&&p.number!==null) String(p.number).split(/[\s,]+/).forEach(x=>{if(x)used[x]=1;}); });
+        const have={}, list=[];
+        const push=(x)=>{ const k=String(x??'').trim(); if(!k||have[k]||used[k])return; have[k]=1; list.push(k); };
+        String(S.prizes[idx].number??'').split(/[\s,]+/).forEach(push);
+        String(raw).split(/[\s,]+/).forEach(push);
+        const merged=list.join(',').slice(0,600);
+        S.prizes[idx].number=merged===''?null:merged;
+        S.lastDraw=S.prizes[idx].number===null?null:{index:idx,number:S.prizes[idx].number,at:Date.now()};
+        return{ok:true,number:S.prizes[idx].number,prizes:S.prizes,lastDraw:S.lastDraw}; }
       S.prizes[idx].number=raw===''?null:raw;
       S.lastDraw = raw===''?null:{index:idx,number:raw,at:Date.now()};
       return{ok:true,number:S.prizes[idx].number,prizes:S.prizes,lastDraw:S.lastDraw}; }
@@ -105,6 +115,18 @@ function act(a,b){
     case 'version': return {ok:true,version:'mock-'+VOTE_MODE};
     case 'adminLogin': return {ok:auth(b)};
     case 'tableLogin': { const okk=pws[String(b.table)]===String(b.pw); if(okk&&!joinedOld) joined.add(Number(b.table)); return {ok:okk}; }
+    case 'resetPart': { if(!auth(b))return{ok:false,error:'auth'};
+      const part=String(b.part||'');
+      const parts=['song','quiz','guests','prizes','joined','records','questions','guestlist','prizelist'];
+      if(parts.indexOf(part)<0) return{ok:false,error:'bad part'};
+      const on=(x)=> part==='records'||part===x;
+      if(on('song')){ votes.length=0; J.scores=[]; S.revealStep=0; S.mode='idle_closed'; }
+      if(on('quiz')){ quiz.length=0; S.question=''; S.mode='idle_closed'; }
+      if(part==='questions'){ questions.length=0; }
+      if(on('guests')){ S.guests=[]; }
+      if(on('prizes')){ S.prizes=S.prizes.map(p=>({name:p.name,number:null})); S.lastDraw=null; }
+      if(on('joined')){ joined.clear(); }
+      return{ok:true,part:part}; }
     case 'clearJoined': { if(!auth(b))return{ok:false,error:'auth'}; if(joinedOld) return {ok:false,error:'unknown action'}; joined.clear(); return{ok:true}; }
     case '__joinedOld': joinedOld = b.q==='1'; return {ok:true};
     case 'vote': { if(S.mode!=='vote_open')return{ok:false,error:'closed'}; if(pws[String(b.table)]!==undefined&&b.pw!==undefined&&String(b.pw)!==pws[String(b.table)])return{ok:false,error:'auth'};

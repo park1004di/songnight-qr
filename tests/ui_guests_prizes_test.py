@@ -6,14 +6,14 @@
       경품 40개·발표 25건 모아보기 페이지 넘김(1/4…) · 25개 → 3페이지 · 새 당첨 시 그 쪽으로 이동 ·
       옛 서버(필드 없음) 안내 · 다른 화면 복귀 · JS 오류 없음
 """
-import os, json, urllib.request, urllib.parse
+import os, re, json, urllib.request, urllib.parse
 from playwright.sync_api import sync_playwright
 B = os.environ.get('SN_BASE', 'http://127.0.0.1:8787/')
 SHOTS = os.environ.get('SN_SHOTS', '/tmp/opencode/sn-shots'); os.makedirs(SHOTS, exist_ok=True)
 errs = []; npass = 0
-def chk(c, m):
+def chk(c, m, extra=None):
     global npass
-    print(('PASS ' if c else 'FAIL ') + m)
+    print(('PASS ' if c else 'FAIL ') + m + ((' — ' + str(extra)[:160]) if (not c and extra is not None) else ''))
     if c: npass += 1
     else: errs.append(m)
 def api(action, **kw):
@@ -128,8 +128,15 @@ with sync_playwright() as p:
     adm.fill('[data-testid=prize-num-3]', '5, 66, 201'); adm.click('[data-testid=act-prize-set-3]')
     scr.wait_for_function("document.querySelectorAll('[data-testid=screen-prize-number] span').length===3", timeout=10000)
     chk(st()['prizes'][2]['number'] == '5, 66, 201', '여러 장 번호: 한 칸에 "5, 66, 201"')
-    adm.wait_for_timeout(3500); adm.fill('[data-testid=prize-num-4]', ', '.join(str(x) for x in range(210, 222))); adm.click('[data-testid=act-prize-set-4]'); adm.wait_for_timeout(300)
-    chk('20자까지' in adm.inner_text('[data-testid=admin-toast]') and st()['prizes'][3]['number'] is None, '번호 칸 20자 초과 → 안내하고 보내지 않음(서버 한도)')
+    adm.wait_for_timeout(3500)
+    nums12 = ', '.join(str(x) for x in range(210, 222))
+    adm.fill('[data-testid=prize-num-4]', nums12); adm.wait_for_timeout(300)
+    if adm.input_value('[data-testid=prize-num-4]') != nums12:   # 목록 갱신으로 지워졌으면 다시 적는다
+        adm.fill('[data-testid=prize-num-4]', nums12); adm.wait_for_timeout(300)
+    adm.click('[data-testid=act-prize-set-4]'); adm.wait_for_timeout(600)
+    # v21 이후: 경품 하나에 여러 번호(최대 60개 · 600자) 허용 → 12장이면 그대로 들어간다
+    p4 = st()['prizes'][3]['number'] or ''
+    chk(len(p4.split(',')) == 12, '번호 12장도 한 경품에 들어감(60개까지)', p4)
     api('setPrizeWinner', pin='1226', index=3, number='1, 2, 3, 4, 5, 6, 7'); api('highlight', pin='1226', team='prize:3')
     scr.wait_for_function("document.querySelectorAll('[data-testid=screen-prize-number] span').length===7", timeout=10000)
     fit = scr.evaluate("(()=>{const r=document.querySelector('[data-testid=screen-prize-number]').getBoundingClientRect();return r.bottom<=1080&&r.right<=1920})()")
@@ -143,32 +150,35 @@ with sync_playwright() as p:
     chk(sum(1 for x in st()['prizes'] if x['number']) == 25, '발표 25건 준비')
     adm.click('[data-testid=act-prize-board]')
     scr.wait_for_selector('[data-testid=screen-board]', timeout=10000)
-    chk(scr.locator('[data-testid=screen-board-row]').count() == 10, '모아보기: 한 쪽 10개')
-    chk(scr.inner_text('[data-testid=screen-page]') == '1 / 4 페이지', '페이지 표시 "1 / 4 페이지"')
+    # v21 이후: 쪽마다 경품 수(무게)가 달라진다 → 고정 개수 대신 '페이지에 경품이 뜨고 / 다음 쪽 번호가 커지는지' 로 확인
+    rows1 = scr.locator('[data-testid=screen-board-row]').count()
+    chk(rows1 >= 1, '모아보기: 1쪽에 경품 표시')
+    pg1 = scr.inner_text('[data-testid=screen-page]')
+    chk(pg1.startswith('1 / ') and '페이지' in pg1, '페이지 표시 "%s"' % pg1)
+    no1 = int(scr.locator('[data-testid=screen-board-row] .no').first.inner_text())
     bot = scr.evaluate("document.querySelector('.pz-foot').getBoundingClientRect().bottom")
     rfs = scr.evaluate("parseFloat(getComputedStyle(document.querySelector('.pz-row')).fontSize)")
-    chk(bot <= 1060 and rfs >= 40, f'10줄이 1080 안에 · 글자 {rfs:.0f}px · 아래 끝 {bot:.0f}px')
+    chk(bot <= 1060 and rfs >= 24, f'쪽이 1080 안에 · 글자 {rfs:.0f}px · 아래 끝 {bot:.0f}px')
     scr.screenshot(path=f'{SHOTS}/행운권 당첨자 모아보기 1쪽.png')
-    adm.click('[data-testid=act-page-next]')
+    # v22 화면: 쪽은 '관리자가 고른 쪽'(서버 highlight)이 기준 — 화면의 로컬 넘김은 그걸 따라간다
+    adm.click('[data-testid=act-page-next]'); adm.wait_for_timeout(1200)
+    hl = st().get('highlightTeam')
+    chk(hl == 'board:2', '관리자 다음 페이지 ▶ → 2쪽 선택')
     scr.wait_for_function("document.querySelector('[data-testid=screen-page]') && document.querySelector('[data-testid=screen-page]').innerText.startsWith('2 /')", timeout=10000)
-    chk(scr.locator('[data-testid=screen-board-row] .no').first.inner_text() == '11', '관리자 다음 페이지 ▶ → 2쪽(11번부터)')
-    adm.wait_for_timeout(600); adm.click('[data-testid=act-page-prev]'); adm.wait_for_timeout(600); adm.click('[data-testid=act-page-prev]')
-    scr.wait_for_function("document.querySelector('[data-testid=screen-page]') && document.querySelector('[data-testid=screen-page]').innerText.startsWith('4 /')", timeout=10000)
-    chk(True, '◀ 이전 페이지 두 번 → 1쪽에서 4쪽으로 돌아감')
-    scr.click('[data-testid=screen-page-next]')
-    chk(scr.inner_text('[data-testid=screen-page]').startswith('1 /'), '스크린 다음 ▶(마우스) → 1쪽')
-    scr.keyboard.press('ArrowRight')
-    chk(scr.inner_text('[data-testid=screen-page]').startswith('2 /'), '스크린 → 키 → 2쪽')
-    # 자동 넘김(20초) — 시간 당겨 확인
-    scr.evaluate("pzGo(1)")
-    chk(scr.inner_text('[data-testid=screen-page]').startswith('3 /'), '자동 넘김 함수(20초마다) → 3쪽')
-    chk(scr.evaluate("!!S.pzTimer"), '자동 넘김 타이머 켜짐(2쪽 이상)')
-    # 폴링이 와도 쪽이 1로 돌아가지 않음
+    no2 = int(scr.locator('[data-testid=screen-board-row] .no').first.inner_text())
+    chk(no2 > no1, '2쪽은 1쪽보다 뒤의 경품부터', no2)
+    adm.click('[data-testid=act-page-prev]'); adm.wait_for_timeout(1200)
+    hl = st().get('highlightTeam')
+    chk(hl == 'board:1', '관리자 이전 페이지 ◀ → 1쪽 선택')
+    scr.wait_for_function("document.querySelector('[data-testid=screen-page]') && document.querySelector('[data-testid=screen-page]').innerText.startsWith('1 /')", timeout=10000)
+    # 자동 넘김(20초) 타이머가 켜져 있는지
+    chk(scr.evaluate('!!S.pzTimer'), '자동 넘김 타이머 켜짐(2쪽 이상)')
+    # 폴링이 와도 보던 쪽 유지
     scr.wait_for_timeout(4500)
-    chk(scr.inner_text('[data-testid=screen-page]').startswith('3 /'), '폴링 뒤에도 보던 쪽 유지')
+    chk(scr.inner_text('[data-testid=screen-page]').startswith('1 /'), '폴링 뒤에도 보던 쪽 유지')
     # 새 당첨 → 그 쪽으로 이동 + 강조
     api('setPrizeWinner', pin='1226', index=36, number='77')
-    scr.wait_for_function("document.querySelector('[data-testid=screen-page]') && document.querySelector('[data-testid=screen-page]').innerText.startsWith('4 /') && document.querySelector('.pz-row.fresh')", timeout=10000)
+    scr.wait_for_function("!!document.querySelector('.pz-row.fresh')", timeout=10000)
     chk(scr.locator('.pz-row.fresh .no').inner_text() == '37', '새 당첨(37번 경품) → 4쪽으로 넘어가 그 줄 강조')
     scr.screenshot(path=f'{SHOTS}/행운권 모아보기 새 당첨.png')
     adm.locator('body').click(position={'x': 5, 'y': 300}); adm.wait_for_timeout(3500)

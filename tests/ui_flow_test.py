@@ -8,6 +8,15 @@ def chk(cond,msg):
 def wait_text(pg, sel, sub, t=8000):
     try: pg.wait_for_function("([s,x])=>{const e=document.querySelector(s);return e&&e.textContent.includes(x)}", arg=[sel,sub], timeout=t); return True
     except Exception: return False
+def open_tools(adm):
+    """v22: '⚙ 설정 · 준비 도구'(details.a-tools)는 화면이 갱신되면 접힌다 → 필요할 때 펼친다"""
+    try:
+        if not adm.evaluate("!!document.querySelector('details.a-tools[open]')"):
+            adm.click('details.a-tools summary'); adm.wait_for_timeout(250)
+    except Exception:
+        pass
+
+
 def run(rnd, shots):
   with sync_playwright() as p:
     b=p.chromium.launch(executable_path='/usr/bin/google-chrome',args=['--no-sandbox'])
@@ -20,9 +29,11 @@ def run(rnd, shots):
     adm.wait_for_selector('[data-testid=admin-root]')
     # 초기화
     adm.on('dialog',lambda d:d.accept('초기화'))
-    adm.click('summary'); adm.click('[data-testid=act-seed]')
+    # v22: '⚙ 설정 · 준비 도구'(details.a-tools) 안에, '연습용 예시로 되돌리기'(details.rs-demo)가 또 접혀 있다
+    adm.click('details.a-tools summary'); adm.wait_for_timeout(300)
+    adm.click('details.rs-demo summary'); adm.wait_for_timeout(200); adm.click('[data-testid=act-seed]')
     chk(wait_text(adm,'[data-testid=admin-toast]','초기화했습니다'),'초기화')
-    adm.click('summary')
+    adm.click('details.rs-demo summary')
     root_id = adm.evaluate("window.__rid = Math.random()")
     scr.goto(B+'?screen=auto')
     chk(wait_text(scr,'[data-testid=screen-root]','송년의 밤'),'스크린 대기화면')
@@ -122,7 +133,7 @@ def run(rnd, shots):
     adm.click('[data-testid=act-vote-toggle]')
     chk(wait_text(scr,'[data-testid=screen-root]','투표 마감',4000),'스크린 투표 마감')
     chk(wait_text(phones[2],'[data-testid=guest-body]','마감',90000),'폰 투표 마감')
-    adm.click('summary'); adm.click('[data-testid=act-result]')
+    open_tools(adm); adm.click('[data-testid=act-result]')
     chk(wait_text(scr,'[data-testid=screen-root]','최종 결과',4000),'스크린 최종 결과')
     # ★ v15 이후 결과 공개는 '순차 공개' — 공개 버튼을 누르기 전에는 순위가 하나도 안 뜨고,
     #   점수도(득표·투표점수·심사점수·합계) 화면에 아예 없다. '다음 순위 공개' 를 누를 때마다 하나씩.
