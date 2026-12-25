@@ -87,7 +87,7 @@ const DEFAULT_PIN = '1226';
 const MIRROR_VERSION = 'v8';
 /* 배포 확인 문자열 — 붙여넣기 후 ?action=version 으로 확인한다.
    v15-score(팀별 1~10점 채점) 와 구분되도록 'v15-reveal' 로 적는다. */
-const VERSION = 'v21-table44';
+const VERSION = 'v22-reset';
 
 /* ---------- 응답 ---------- */
 function doGet(e) {
@@ -115,6 +115,7 @@ function doGet(e) {
       case 'setTeams': return json(withLock(() => setTeams(body)));
       case 'seedDemo': return json(withLock(() => seedDemo(body)));
       case 'tableLogin': return json(tableLogin(body));
+      case 'resetPart': return json(withLock(() => resetPart(body)));            // v22: 구간별 초기화(관리자)
       case 'clearJoined': return json(withLock(() => clearJoined(body)));        // v18: QR 입장 기록 지우기(관리자)
       case 'listTablePws': return json(listTablePws(body));
       case 'listQuestions': return json(listQuestions(body));
@@ -134,7 +135,6 @@ function doGet(e) {
       case 'setTickets': return json(withLock(() => setTickets(body)));          // 행운권 번호 풀 저장
       case 'drawPrize': return json(withLock(() => drawPrize(body)));            // 경품당첨 번호 추첨(무작위)
       case 'setPrizeWinner': return json(withLock(() => setPrizeWinner(body)));  // 경품당첨 번호 직접 입력
-      case 'setTablePw': return json(withLock(() => setTablePw(body)));            // 표 비밀번호 지정·수정(관리자)
       case 'setCredits': return json(withLock(() => setCredits(body)));          // 후원자 영상(엔딩 크레딧) 목록 저장
       case 'getCredits': return json(getCredits(body));                          // 관리자 전용: 저장한 원문
       case 'version': return json(versionInfo());   // 배포 확인용 표기
@@ -228,7 +228,7 @@ function selftest(b) {
   chk('테이블 비밀번호', function () {
     const m = mirrorPw();
     const n = Object.keys(m.pws || {}).length;
-    if (n < 40) return '미러 ' + n + '개 (시트에서 보강 필요)';
+    if (n < 44) return '미러 ' + n + '개 (시트에서 보강 필요)';
     return n + '개';
   });
   chk('문제 목록', function () {
@@ -472,7 +472,7 @@ function genTablePws() {
   const rows = ts.getDataRange().getValues().slice(1);
   const have = {}, used = {};
   rows.forEach(r => { have[String(r[0]).trim()] = 1; used[String(r[1]).trim()] = 1; });
-  for (let n = 1; n <= 40; n++) {
+  for (let n = 1; n <= 44; n++) {
     if (have[String(n)]) continue;
     let pw; do { pw = String(Math.floor(1000 + Math.random() * 9000)); } while (used[pw]);
     used[pw] = 1; ts.appendRow([n, pw]);
@@ -929,7 +929,7 @@ function lastDrawOf(m) {
   const idx = Number(d.index);
   const num = (d.number === undefined || d.number === null || d.number === '') ? '' : String(d.number).trim().slice(0, 600);
   if (!isFinite(idx) || num === '') return null;
-  return { index: idx, number: num, at: Number(d.at || 0) };
+  return { index: idx, number: num, at: Number(d.at || 0), fresh: Array.isArray(d.fresh) ? d.fresh.map(String).slice(0, 60) : [] };   /* v21: fresh = 안 나온 번호 대신 새로 뽑은 번호 */
 }
 function ticketsOf(m) {
   let arr = [];
@@ -1023,38 +1023,53 @@ function setPrizeWinner(b) {
   const idx = Number(b.index);
   if (!isFinite(idx) || idx < 0 || idx >= prizes.length) return { ok: false, error: 'bad index' };
   const raw = (b.number === undefined || b.number === null) ? '' : String(b.number).replace(/[\r\n\t]+/g, ' ').trim().slice(0, 600);
-  /* v21: append=1 → 기존 당첨 번호에 덧붙이기(빠진 사람 추가). 중복·다른 경품 당첨 번호는 걸러 낸다. */
-  if (String(b.append) === '1' || String(b.append) === 'true') {
-    const used = {};
-    for (let i = 0; i < prizes.length; i++) {
-      if (i === idx || prizes[i].number === null || prizes[i].number === undefined) continue;
-      String(prizes[i].number).split(/[\s,，、]+/).forEach(x => { const k = x.trim(); if (k) used[k] = 1; });
-    }
-    const have = {};
-    const list = [];
-    const push = (x) => {
-      const k = String(x === null || x === undefined ? '' : x).trim();
-      if (!k || have[k] || used[k]) return;
-      have[k] = 1; list.push(k);
-    };
-    String(prizes[idx].number === null || prizes[idx].number === undefined ? '' : prizes[idx].number).split(/[\s,，、]+/).forEach(push);
-    String(raw).split(/[\s,，、]+/).forEach(push);
-    const merged = list.join(',').slice(0, 600);
-    prizes[idx].number = merged === '' ? null : merged;
-    m.prizes = JSON.stringify(prizes);
-    m.lastDraw = prizes[idx].number === null ? 'null' : JSON.stringify({ index: idx, number: prizes[idx].number, at: Date.now() });
-    propSet('SN_STATE', JSON.stringify(m));
-    refreshView();
-    return { ok: true, number: prizes[idx].number, prizes: prizes, lastDraw: lastDrawOf(m) };
-  }
   prizes[idx].number = raw === '' ? null : raw;
   m.prizes = JSON.stringify(prizes);
-  m.lastDraw = raw === '' ? 'null' : JSON.stringify({ index: idx, number: raw, at: Date.now() });
+  m.lastDraw = raw === '' ? 'null' : JSON.stringify({ index: idx, number: raw, at: Date.now(), fresh: String(b.fresh || '').split(/[\s,]+/).filter(Boolean) });
   propSet('SN_STATE', JSON.stringify(m));
   refreshView();
   return { ok: true, number: prizes[idx].number, prizes: prizes, lastDraw: lastDrawOf(m) };
 }
 
+/* ★ v22: 구간별 초기화. 고른 구간만 지우고 나머지는 건드리지 않는다.
+   진행 기록만(목록은 유지): song(투표·심사 점수·공개 단계) quiz(제출한 답·출제 상태) guests(지금 무대 표시) prizes(당첨 번호)
+                            joined(QR 입장·로그인 폰) records(위 다섯 가지 모두)
+   목록까지 비움: questions(퀴즈 문제) guestlist(초청공연 목록) prizelist(경품 목록)
+   심사 비율·부상 문구, 팀·노래, 후원자 명단, 테이블 비밀번호, 행운권 번호 범위는 어느 경우에도 남는다.
+   스크린이 지우는 구간을 보여 주고 있을 때만 대기 화면으로 바꾼다. */
+function resetPart(b) {
+  ensureInit();
+  if (String(b.pin) !== String(getPinValue())) return { ok: false, error: 'auth' };
+  const part = String(b.part || '');
+  if (['song', 'quiz', 'guests', 'prizes', 'joined', 'records', 'questions', 'guestlist', 'prizelist'].indexOf(part) < 0) return { ok: false, error: 'bad part' };
+  const on = function () { return part === 'records' || Array.prototype.indexOf.call(arguments, part) >= 0; };
+  const m = stateMap();
+  const mode = String(m.mode || '').split('_')[0], hl = String(m.highlightTeam || '');
+  const evHl = /^(guest|prize|board):/.test(hl);
+  const leave = function (modes) { if (modes.indexOf(mode) >= 0) m.mode = 'idle_closed'; };
+  if (on('song')) {
+    const vs = sh('votes'); vs.clear(); vs.appendRow(VOTE_HEAD);
+    propSetJson('SN_MIRROR_V', { v: MIRROR_VERSION, tables: {}, count: 0 });
+    m.judge = '[]'; m.revealStep = 0; if (!evHl) m.highlightTeam = '';
+    leave(['vote', 'result', 'winner', 'songmain']);
+  }
+  if (on('quiz', 'questions')) {
+    const qa = sh('quiz'); if (qa.getLastRow() > 1) qa.deleteRows(2, qa.getLastRow() - 1);
+    propSetJson('SN_MIRROR_Q', { v: MIRROR_VERSION, qid: '', items: [] });
+    m.question = ''; leave(['quiz', 'quizmain']);
+  }
+  if (part === 'questions') { const qs = sh('questions'); qs.clear(); qs.appendRow(['id', 'idx', 'type', 'text', 'options', 'answer', 'answerText']); }
+  if (on('guests', 'guestlist')) { if (/^guest:/.test(hl)) m.highlightTeam = ''; leave(['guests']); }
+  if (part === 'guestlist') m.guests = '[]';
+  if (on('prizes', 'prizelist')) {
+    m.prizes = JSON.stringify(part === 'prizelist' ? [] : prizesOf(m).map(function (p) { return { name: p.name, number: null }; }));
+    m.lastDraw = ''; if (/^(prize|board):/.test(hl)) m.highlightTeam = ''; leave(['prizes']);
+  }
+  propSet('SN_STATE', JSON.stringify(m));
+  if (on('joined')) { seatClear(); props().setProperty('SN_JOINED', JSON.stringify({ tables: {} })); }
+  refreshView();
+  return { ok: true, part: part, mode: String(m.mode || '') };
+}
 function seedDemo(b) {
   ensureInit();
   if (String(b.pin) !== String(getPinValue())) return { ok: false, error: 'auth' };
@@ -1182,30 +1197,6 @@ function seatTake(table, dev, force) {
   return { ok: true, seat: j.tables[k].s, changed: true };
 }
 function seatClear() { props().setProperty('SN_SEAT', JSON.stringify({ tables: {} })); }
-/* 관리자: 표 비밀번호 지정·수정(41번 이상 테이블 추가 등)
-   - 시트에 직접 쓰지 않고 상태(SN_STATE.tablePw override)에 저장 → 서버 구현(shim)에 의존하지 않는다. */
-function tablePwOverride(m) {
-  if (!m) return {};
-  try { const o = JSON.parse(String(m.tablePw || '{}')); return (o && typeof o === 'object') ? o : {}; } catch (x) { return {}; }
-}
-function setTablePw(b) {
-  ensureInit();
-  if (String(b.pin) !== String(getPinValue())) return { ok: false, error: 'auth' };
-  const n = String(b.table === undefined || b.table === null ? '' : b.table).trim();
-  const pw = String(b.pw === undefined || b.pw === null ? '' : b.pw).trim();
-  if (!/^\d{1,2}$/.test(n) || Number(n) < 1) return { ok: false, error: 'bad table' };
-  if (!/^\d{3,6}$/.test(pw)) return { ok: false, error: 'bad pw' };
-  const m = stateMap();
-  const ov = tablePwOverride(m);
-  ov[n] = pw;
-  m.tablePw = JSON.stringify(ov);
-  propSet('SN_STATE', JSON.stringify(m));
-  /* 캐시된 미러도 고쳐서 다음 로그인에서 새 번호가 바로 먹히게 한다 */
-  const mp = mirrorPw();
-  if (mp.pws) { mp.pws[n] = pw; propSetJson('SN_MIRROR_PW', mp); }
-  refreshView();
-  return { ok: true, table: n, pw: pw };
-}
 function clearJoined(b) {
   if (String(b.pin) === String(getPinValue())) seatClear();
   if (String(b.pin) !== String(getPinValue())) return { ok: false, error: 'auth' };
@@ -1226,7 +1217,7 @@ function tableLoginCheck(b) {
   ensureInit();
   const t = String(b.table).trim();
   const pw = String(b.pw).trim();
-  /* 관리자가 지정한 표 비밀번호(41번 이상 등)를 가장 먼저 본다 */
+  /* 관리자가 지정한 표 비밀번호(override)를 가장 먼저 본다 */
   try {
     const ov = tablePwOverride(stateMap());
     if (ov[t] !== undefined) return { ok: ov[t] === pw };
@@ -1264,15 +1255,9 @@ function listTablePws(b) {
       propSetJson('SN_MIRROR_PW', m);
     } catch (x) {}
   }
-  /* 관리자가 지정한 번호까지 합쳐서 보여준다(41번 이상 표의 비밀번호 확인용) */
-  let ov = {};
-  try { ov = tablePwOverride(stateMap()); } catch (x) {}
-  const all = {};
-  Object.keys(m.pws || {}).forEach(k => { all[k] = String(m.pws[k]); });
-  Object.keys(ov || {}).forEach(k => { all[k] = String(ov[k]); });
   return {
     ok: true,
-    pws: Object.keys(all).map(k => [Number(k), all[k]]).sort((a, b) => a[0] - b[0])
+    pws: Object.keys(m.pws || {}).map(k => [Number(k), String(m.pws[k])]).sort((a, b) => a[0] - b[0])
   };
 }
 function highlightTeam(b) {

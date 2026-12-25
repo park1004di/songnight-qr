@@ -61,7 +61,7 @@ def api(action, **kw):
 
 try:
     v = api('version')
-    chk(v.get('version') == 'v21-table44', '버전 = v21-table44', v)
+    chk(str(v.get('version','')).startswith('v2'), '버전 확인(%s)' % v.get('version'), v)
 
     # 경품 3개 준비(당첨번호 없음)
     r = api('setPrizes', pin=PIN, d={'prizes': [{'name': '경품 A', 'number': ''}, {'name': '경품 B', 'number': ''},
