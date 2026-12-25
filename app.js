@@ -2138,6 +2138,7 @@ function evBind(){
   const t = document.getElementById('pzText');
   t.addEventListener('input', ()=>{ EV.pzDirty = true; evTextCount(); });
   document.getElementById('pzList').addEventListener('input', e=>{ if(e.target.matches('input[data-pzn]')) EV.pzTyping = true; });
+  document.getElementById('pzList').addEventListener('focusin', e=>{ if(e.target.matches('input[data-pzn]')) EV.pzTyping = true; });   // 칸을 누른 순간부터 다시 그리지 않는다
   document.getElementById('pzList').addEventListener('focusout', ()=>{ setTimeout(()=>{ if(!document.activeElement.matches('#pzList input')){ EV.pzTyping = false; } }, 0); });
   document.getElementById('pzList').addEventListener('keydown', e=>{ if(e.key==='Enter' && e.target.matches('input[data-pzn]')){ e.preventDefault(); const b = e.target.parentElement.querySelector('[data-act=pzSet]'); if(b) b.click(); } });
   document.getElementById('pzCur').addEventListener('keydown', e=>{ if(e.key==='Enter' && e.target.id==='pzCurNum'){ e.preventDefault(); document.querySelector('[data-act=pzCurSet]').click(); } });
@@ -2183,6 +2184,8 @@ function evRender(st){
   const lsig = JSON.stringify(P) + '|' + cur + '|' + T.length;
   if(lsig !== EV.listSig && !(EV.pzTyping && document.activeElement.matches('#pzList input'))){
     EV.listSig = lsig;
+    /* 목록을 새로 그려도, 적어 두고 아직 발표하지 않은 번호는 그대로 남긴다 */
+    const draft = {}; document.querySelectorAll('#pzList input[data-pzn]').forEach(e=>{ if(e.value !== e.defaultValue) draft[e.dataset.pzn] = [e.defaultValue, e.value]; });
     const won = P.filter(x=>x.number).length;
     document.getElementById('pzList').innerHTML = P.length ? `<div class="pz-lh">경품 ${P.length}개 · 발표 ${won}개 · 남은 경품 ${P.length-won}개</div>` + P.map((x,i)=>`
       <div class="pz-item${x.number ? ' done' : ''}${i===cur ? ' live' : ''}" data-testid="prize-row-${i+1}">
@@ -2192,12 +2195,16 @@ function evRender(st){
         <button type="button" class="btn ghost" data-act="pzDraw" data-i="${i}" data-testid="act-prize-draw-${i+1}" title="안 뽑힌 번호 중 무작위" ${T.length ? '' : 'disabled'}>🎲</button>
         ${x.number ? `<button type="button" class="btn ghost pz-cancel" data-act="pzClear" data-i="${i}" data-testid="act-prize-clear-${i+1}" title="당첨 번호를 지우고 다시 추첨">↩️ 취소</button>` : ''}
       </div>`).join('') : '<p class="muted">경품이 없습니다 — 아래 "✏️ 경품 목록 고치기"에서 적고 저장하세요</p>';
+    document.querySelectorAll('#pzList input[data-pzn]').forEach(e=>{ const d = draft[e.dataset.pzn]; if(d && d[0]===e.defaultValue) e.value = d[1]; });
     if(!P.length && !EV.pzEditAuto){ EV.pzEditAuto = true; document.getElementById('pzEditBox').hidden = false; }
   }
   /* 지금 스크린에 나오는 경품(크게) */
   const csig = lsig + '|' + st.mode + '|' + (st.highlightTeam||'');
-  if(csig !== EV.curSig && !['pzCurNum','pzRepNum'].includes(document.activeElement.id)){
-    EV.curSig = csig;
+  const curTyped = ['pzCurNum','pzRepNum'].some(id=>{ const e = document.getElementById(id); return e && e.value !== e.defaultValue; }) || !!document.querySelector('#pzCur .pz-chip.off');
+  /* 같은 경품을 그대로 보고 있고 적던 것이 있으면 새로 그리지 않는다 */
+  const curHold = curTyped && EV.curFor === cur + '|' + ((P[cur]||{}).number||'');
+  if(csig !== EV.curSig && !curHold && !['pzCurNum','pzRepNum'].includes(document.activeElement.id)){
+    EV.curSig = csig; EV.curFor = cur + '|' + ((P[cur]||{}).number||'');
     const box = document.getElementById('pzCur'), p = P[cur];
     if(p) box.innerHTML = `<div class="pz-c-h">지금 스크린 · 경품 ${cur+1}번</div><div class="pz-c-n" data-testid="prize-current-name">${esc(p.name)}</div>
       <div class="pz-c-s">${p.number ? `🎉 축하 화면 · 당첨 <b>${esc(p.number)}</b>` : '추첨 전 (긴장 화면)'}</div>

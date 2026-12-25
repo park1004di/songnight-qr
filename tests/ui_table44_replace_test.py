@@ -9,7 +9,7 @@ s=api('getState');chk(s['voteCount']==1 and s['prizes'][0]['number']=='11,12','�
 L={str(n):p for n,p in api('listTablePws')['pws']};chk(L==PW,'비밀번호 44개, 1~40번 그대로',len(L))
 chk(all(api('tableLogin',table=n,pw=PW[str(n)],dev=f'd{n}')['ok'] for n in range(1,45) if n!=5),'44개(먼저 투표한 5번 제외) 모두 로그인');chk(not api('tableLogin',table=45,pw='1111')['ok'] and not api('tableLogin',table=41,pw='0000')['ok'],'45번·틀린 비밀번호 거절')
 api('seedDemo');chk(len(api('listTablePws')['pws'])==44,'초기화해도 44개')
-api('setPrizes',prizes=[{'name':'10만짯 쿠폰 x 10매'},{'name':'머큐어 호텔 디럭스 룸 1박 1매'},{'name':'식사권 × 5매'}]);n6='|'.join(['7']*6)
+api('setTickets',tickets=[]);api('setPrizes',prizes=[{'name':'10만짯 쿠폰 x 10매'},{'name':'머큐어 호텔 디럭스 룸 1박 1매'},{'name':'식사권 × 5매'}]);n6='|'.join(['7']*6)
 with sync_playwright() as p:
     b=p.chromium.launch(executable_path='/usr/bin/google-chrome',args=['--no-sandbox']);er=[];dl=[]
     def pg(w,h,x):

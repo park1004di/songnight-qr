@@ -23,7 +23,7 @@ with sync_playwright() as p:
     adm.on('dialog', lambda d: (dialogs.append(d.message), d.accept()))
     adm.goto(B + '?admin=1'); adm.fill('[data-testid=admin-pin]', '1226'); adm.keyboard.press('Enter')
     scr.goto(B + '?screen=auto'); scr2.goto(B + '?screen=auto')
-    ph.goto(B + '?table=7&pw=1049')
+    ph.goto(B + '?table=7&pw=' + os.environ.get('SN_PW7', '1049'))
     adm.click('[data-testid=tab-event]')
     adm.wait_for_selector('[data-testid=prize-row-1]', timeout=15000)
     chk(adm.locator('[data-testid=act-prize-clear-1]').count() == 0, '발표 전에는 취소 버튼 없음')
