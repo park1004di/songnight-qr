@@ -64,13 +64,24 @@ def build_html(pws, title_suffix='', base=None, tables=None, only=None):
         <div class="qr">{qr_svg(url)}</div>
         <div class="foot">{EVENT}</div>
       </div>""")
-        first = (len(cards) > 0 and start == min(nums))
-        head = f"""<header><h1>{EVENT} — 테이블별 QR</h1>
-          <p>QR 을 스캔하면 이 테이블로 바로 들어갑니다 · 스캔이 안 되면 <b>비밀번호</b> 를 직접 입력하세요</p>
-          <p class="sheetno">/{(start - 1) // PER_PAGE + 1}장 · {min(nums)}~{max(nums)}번 테이블</p></header>""" if first else f"""<header class="sub"><h1>테이블별 QR</h1><p class="sheetno">/{(start - 1) // PER_PAGE + 1}장 · {min(nums)}~{max(nums)}번 테이블</p></header>"""
         if not cards:
             continue
-        pages.append(f'<section class="page">{head}<div class="grid">{"".join(cards)}</div></section>')
+        pages.append({'cards': cards, 'nums': [x for x in nums if start <= x <= min(start + PER_PAGE - 1, tables)]})
+
+    total = len(pages)
+    few = max(len(p['cards']) for p in pages) <= 6
+    out = []
+    for i, pg in enumerate(pages, 1):
+        pnums = pg['nums']
+        sheetno = f'{i}/{total}장 · {pnums[0]}~{pnums[-1]}번 테이블'
+        if i == 1:
+            head = f"""<header><h1>{EVENT} — 테이블별 QR</h1>
+              <p>QR 을 스캔하면 이 테이블로 바로 들어갑니다 · 스캔이 안 되면 <b>비밀번호</b> 를 직접 입력하세요</p>
+              <p class="sheetno">{sheetno}</p></header>"""
+        else:
+            head = f"""<header class="sub"><h1>테이블별 QR</h1><p class="sheetno">{sheetno}</p></header>"""
+        out.append(f'<section class="page">{head}<div class="grid">{"".join(pg["cards"])}</div></section>')
+    pages = out
     return f"""<!doctype html>
 <html lang="ko"><head><meta charset="utf-8"><title>테이블별 QR {title_suffix}</title>
 <style>
@@ -99,8 +110,16 @@ def build_html(pws, title_suffix='', base=None, tables=None, only=None):
   .qr svg {{ width:41mm; height:41mm; display:block; }}
   .foot {{ position:absolute; left:4mm; right:4mm; bottom:1.6mm; text-align:center;
            font-size:7pt; color:#9a92ad; }}
+  body.few .grid {{ grid-auto-rows:118mm; }}
+  body.few .left {{ width:36mm; }}
+  body.few .no {{ font-size:46pt; }}
+  body.few .nolab {{ font-size:11pt; }}
+  body.few .pwlab {{ font-size:10pt; }}
+  body.few .pw {{ font-size:30pt; }}
+  body.few .qr svg {{ width:50mm; height:50mm; }}
+  body.few .foot {{ font-size:9pt; bottom:3mm; }}
 </style></head>
-<body>{"".join(pages)}</body></html>"""
+<body class="{'few' if few else ''}">{"".join(pages)}</body></html>"""
 
 
 def main():
